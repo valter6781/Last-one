@@ -163,7 +163,8 @@ mod royale_tests {
         g.fighters[0].input.start=1;g.step();
         assert!(!g.lobby);
         for _ in 0..95{g.step();}
-        assert_eq!(g.fighters.len(),4,"bots fill the free places");
+        assert_eq!(g.fighters.len(),2,"friends rooms never add bots");
+        assert!(!g.over);
         assert!(g.tick>0);
         g.over=true;g.reset_in=1;g.step();
         assert!(g.lobby && g.fighters.iter().all(|f|!f.bot));
@@ -564,7 +565,7 @@ impl Match {
         }
         if self.starts_in > 0 {
             self.starts_in -= 1;
-            if self.starts_in == 0 {
+            if self.starts_in == 0 && !self.friends {
                 while let Some(slot) = self.free_slot() {
                     self.fighters.push(Fighter::new(slot as u64, true, slot, self.capacity==LARGE_CAPACITY));
                 }
@@ -752,7 +753,9 @@ impl Match {
         }
         let mut survivors = self.fighters.iter().filter(|fighter| fighter.alive);
         let winner = survivors.next();
-        if survivors.next().is_none() {
+        // Alone in a friends room you play until you fall.
+        let solo = self.fighters.len()==1 && winner.is_some();
+        if survivors.next().is_none() && !solo {
             self.winner = winner.map(|fighter| fighter.id);
             self.over = true;
             self.reset_in = 120;

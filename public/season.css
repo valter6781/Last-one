@@ -138,7 +138,7 @@
 /* Phones held upright during a match: ask to rotate. */
 #rotate-hint{display:none}
 @media (orientation:portrait) and (pointer:coarse){
-  body.in-match:not(.portrait-ok) #rotate-hint{display:flex;position:fixed;inset:0;z-index:20;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;background:#130a2bf2;color:#fff;text-align:center}
+  body.in-match:not(.portrait-ok):not(.friends-lobby) #rotate-hint{display:flex;position:fixed;inset:0;z-index:20;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;background:#130a2bf2;color:#fff;text-align:center}
   #rotate-hint strong{font-size:22px}
   #rotate-hint span{font-size:15px;color:#d8ccff}
   #rotate-hint button{min-height:46px;min-width:220px;border-radius:14px;font-weight:900;font-size:16px;border:1px solid #ffe9a8;background:linear-gradient(#ffd75a,#ff9a17);color:#3a1500}
@@ -153,3 +153,22 @@
   .in-match .match-controls small{display:none}
   .in-match #match-status:not([hidden]){top:calc(max(6px,env(safe-area-inset-top)) + 48px);font-size:12px}
 }
+
+/* Control presets */
+#presets{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:8px 0 10px}
+#presets button{display:flex;flex-direction:column;gap:3px;text-align:left;padding:9px 10px;border-radius:12px;border:1px solid #8f78d6;background:#221650;color:#fff;min-height:0}
+#presets button b{font-size:15px}
+#presets button small{font-size:11.5px;color:#cfc3ff;line-height:1.25}
+#presets button[aria-pressed=true]{border-color:#ffd75a;background:#3a2a10;box-shadow:0 0 0 2px #ffd75a55}
+#touch-panel details{margin-top:6px}
+#touch-panel summary{cursor:pointer;font-weight:800;color:#d8ccff;padding:6px 0}
+/* Phone landscape: keep only the essentials at the top. Camera and invite live in the gear menu / friends room. */
+@media (pointer:coarse) and (orientation:landscape){
+  .in-match #match-camera,.in-match #match-invite,.in-match #camera-home{display:none}
+  .in-match #fighter-card{display:none}
+  .in-match #match-settings{font-size:20px;min-width:44px;min-height:40px}
+}
+#toast{position:absolute;z-index:6;left:50%;top:14%;transform:translateX(-50%);margin:0;padding:8px 14px;border-radius:12px;background:#2c9d5ef0;color:#fff;font-weight:900;pointer-events:none}
+#toast[hidden]{display:none}
+body.telegram #rotate-go{display:none}
+.telegram .in-match main,.telegram.in-match main{padding-top:env(safe-area-inset-top)}

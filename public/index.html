@@ -3,12 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0e1418">
+<meta name="theme-color" content="#140b2c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="LAST ONE">
+<link rel="manifest" href="/manifest.json">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="apple-touch-icon" href="/art/logo.png">
 <title>LAST ONE</title>
-<link rel="stylesheet" href="style.css?v=friends-1">
-<script type="module" src="scene.js?v=friends-1"></script>
+<link rel="stylesheet" href="style.css?v=friends-2">
+<script type="module" src="scene.js?v=friends-2"></script>
 <link rel="stylesheet" href="/hall.css?v=4">
-<link rel="stylesheet" href="/season.css?v=friends-1">
+<link rel="stylesheet" href="/season.css?v=friends-2">
 <script defer src="/season.js?v=friends-1"></script>
 </head>
 <body>
@@ -29,6 +36,13 @@
   <dialog id="options"><form method="dialog" class="skin-heading"><h2>Настройки</h2><button aria-label="Закрыть настройки">×</button></form><div id="render-settings"></div>
     <section id="touch-panel">
       <h3>Управление на телефоне</h3>
+      <div id="presets" role="radiogroup" aria-label="Вариант управления">
+        <button type="button" data-preset="easy"><b>Лёгкое</b><small>Камера сама следит за бойцом. Левый палец бежит, правый жмёт кнопки.</small></button>
+        <button type="button" data-preset="classic"><b>Классика</b><small>Камера за спиной. Левый палец бежит, правый крутит камеру.</small></button>
+        <button type="button" data-preset="stick"><b>Джойстик</b><small>Неподвижный джойстик в углу и камера «Обзор» на всё поле.</small></button>
+        <button type="button" data-preset="arrows"><b>Стрелки</b><small>Кнопки-стрелки и камера сама следит за бойцом.</small></button>
+      </div>
+      <details><summary>Тонкая настройка</summary>
       <label>Движение<select id="pad-mode" aria-label="Движение"><option value="fixed">Джойстик</option><option value="float">Плавающий</option><option value="arrows">Стрелки</option></select></label>
       <div id="pad-preview" aria-hidden="true"><i>✥</i><b>● ●<br>●</b></div>
       <p id="pad-help"></p>
@@ -37,6 +51,7 @@
       <label>Прозрачность <output></output><input id="pad-fade" type="range" min="0" max="65" step="5"></label>
       <label>Чувствительность камеры <output></output><input id="pad-speed" type="range" min="40" max="200" step="10"></label>
       <button type="button" id="pad-reset">Сбросить управление</button>
+      </details>
     </section>
   </dialog>
   <dialog id="season"><form method="dialog" class="skin-heading"><h2 id="season-title">Сезон 1</h2><button aria-label="Закрыть">×</button></form>
@@ -94,11 +109,12 @@
       <h2>Комната друзей</h2>
       <small id="friends-title"></small>
       <ul id="friends-list"></ul>
-      <p class="hint">Отправь ссылку друзьям. Свободные места займут боты.</p>
+      <p class="hint">Отправь ссылку друзьям. Ботов нет, играете только вы.</p>
       <button type="button" id="friends-share">Позвать друзей</button>
       <button type="button" id="friends-start" hidden>Старт</button>
       <p id="friends-wait">Ждём, когда хост нажмёт «Старт»…</p>
     </section>
+    <p id="toast" hidden role="status"></p>
     <div id="rotate-hint" role="dialog" aria-label="Поверни телефон">
       <div class="phone" aria-hidden="true"></div>
       <strong>Поверни телефон горизонтально</strong>

@@ -50,6 +50,23 @@ nickname.addEventListener("input",()=>{identity=profile()});
 nickname.addEventListener("change",()=>{nickname.value=identity.name;});
 country.addEventListener("change",()=>{identity=profile();country.blur();});
 const params = new URLSearchParams(location.search);
+// Telegram Mini App: full screen, landscape, no swipe-to-close, and rooms from ?startapp=.
+const tg = window.Telegram?.WebApp?.initData ? window.Telegram.WebApp : null;
+if (tg) {
+  document.body.classList.add("telegram");
+  tg.ready(); tg.expand();
+  try { tg.disableVerticalSwipes?.(); } catch {}
+  try { tg.requestFullscreen?.(); } catch {}
+  try { tg.lockOrientation?.(); } catch {}
+  tg.setHeaderColor?.("#140b2c"); tg.setBackgroundColor?.("#140b2c");
+  const start = tg.initDataUnsafe?.start_param || "";
+  const [code, size, race] = start.split("_");
+  if (/^f-[a-z0-9]{1,20}$/i.test(code || "") && !params.get("room")) {
+    params.set("room", code);
+    if (["4","8","20"].includes(size)) params.set("size", size);
+    if (race === "race") params.set("mode", "race");
+  }
+}
 mode.value=params.get("mode")==="race"?"race":"survive";
 function selectMode(){
   const race=mode.value==="race";
@@ -103,7 +120,7 @@ function sendInput() {
   const [x,y] = movement();
   socket.send(JSON.stringify({x,y,skill:skillCount,push:pushCount,jump:jumpCount,dash:dashCount,start:startCount}));
 }
-const prefsKey="last-one-touch-v2";
+const prefsKey="last-one-touch-v3";
 const zone=byId("pad-zone");
 // On phones the left half moves (joystick appears under the thumb), the right half turns the camera.
 const defaults={mode:coarse?"float":"fixed",right:false,size:100,fade:5,speed:100};
@@ -136,6 +153,26 @@ for(const k of Object.keys(defaults)){
   };
 }
 byId("pad-reset").onclick=()=>{prefs={...defaults};configureTouch();};
+// Ready-made control schemes: movement style, button size and camera in one tap.
+const presets={
+  easy:{pad:{mode:"float",size:115,fade:5,speed:100},camera:"auto"},
+  classic:{pad:{mode:"float",size:105,fade:5,speed:120},camera:"chase"},
+  stick:{pad:{mode:"fixed",size:115,fade:0,speed:100},camera:"wide"},
+  arrows:{pad:{mode:"arrows",size:115,fade:0,speed:100},camera:"auto"},
+};
+function applyPreset(name){
+  const p=presets[name];if(!p)return;
+  Object.assign(prefs,p.pad,{preset:name});
+  configureTouch();
+  window.dispatchEvent(new CustomEvent("last-one-camera",{detail:p.camera}));
+  markPreset();
+}
+function markPreset(){
+  document.querySelectorAll("#presets [data-preset]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.preset===prefs.preset)));
+}
+document.querySelectorAll("#presets [data-preset]").forEach(b=>b.addEventListener("click",()=>applyPreset(b.dataset.preset)));
+// Phones start with the easy scheme: no camera swiping needed.
+if(coarse && !prefs.preset) setTimeout(()=>applyPreset("easy"),0); else markPreset();
 byId("match-settings").onclick=()=>{resetControls();byId("options").showModal();byId("touch-panel").scrollIntoView({block:"nearest"});};
 function updateTouch(event) {
   const rect=stick.getBoundingClientRect();
@@ -226,6 +263,12 @@ function inviteUrl(){
 }
 async function shareInvite(button){
   const href=inviteUrl();
+  if(tg){
+    // Inside Telegram: share a link that opens the game straight in Telegram if the bot is known.
+    const link=window.LAST_ONE_TG_APP ? window.LAST_ONE_TG_APP+"?startapp="+[room,capacity.value,mode.value==="race"?"race":""].filter(Boolean).join("_") : href;
+    tg.openTelegramLink("https://t.me/share/url?url="+encodeURIComponent(link)+"&text="+encodeURIComponent("Заходи ко мне в LAST ONE!"));
+    return;
+  }
   if(navigator.share && coarse){
     try{await navigator.share({title:"LAST ONE",text:"Заходи ко мне в LAST ONE!",url:href});return;}
     catch(e){if(e?.name==="AbortError")return;}
@@ -254,6 +297,7 @@ byId("lobby").addEventListener("submit", event => {
 
   you = undefined;
   skillCount = pushCount = jumpCount = dashCount = startCount = 0;
+  seenFriends = 0;
   roomTiles = [];
   leaving = false;
   byId("alive").textContent = "";
@@ -356,9 +400,18 @@ byId("lobby").addEventListener("submit", event => {
 });
 
 
+let seenFriends=0;
+function toast(text){
+  const t=byId("toast");t.textContent=text;t.hidden=false;
+  clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.hidden=true,2600);
+}
 function updateFriends(data){
   const panel=byId("friends-panel");
   panel.hidden=!data.lobby;
+  document.body.classList.toggle("friends-lobby",Boolean(data.lobby));
+  const count=data.fighters.filter(f=>!f.bot).length;
+  if(isFriends() && seenFriends && count>seenFriends) toast("Новый игрок в комнате 👋");
+  seenFriends=count;
   if(!data.lobby)return;
   const host=data.host===you;
   const list=byId("friends-list");
@@ -371,7 +424,7 @@ function updateFriends(data){
   const start=byId("friends-start");
   start.hidden=!host;
   byId("friends-wait").hidden=host;
-  byId("friends-title").textContent=(mode.value==="race"?"Забег":"Три этажа")+" · до "+data.capacity+" игроков";
+  byId("friends-title").textContent=(mode.value==="race"?"Забег":"Три этажа")+" · в комнате "+names.length+" из "+data.capacity;
 }
 // Phones: go full screen and lock landscape on the Play tap (Android). iOS ignores the lock,
 // so a hint asks to rotate the phone.

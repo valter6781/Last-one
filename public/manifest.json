@@ -1,0 +1,10 @@
+{
+  "name": "LAST ONE",
+  "short_name": "LAST ONE",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#140b2c",
+  "theme_color": "#140b2c",
+  "icons": [{"src": "/art/logo.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}]
+}

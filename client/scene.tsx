@@ -8,7 +8,7 @@ import {ChaseCamera} from "./chase";
 import {ChampionHall} from "./hall";
 import {caldera,shelves} from "./caldera";
 import {makeLava,preparePrototype} from "./render-materials";
-import {useState} from "react";
+import {useEffect,useState} from "react";
 import {createRoot} from "react-dom/client";
 
 type CameraMode = "chase" | "auto" | "wide" | "free";
@@ -329,7 +329,8 @@ class Arena3D {
     const floor=target?.elevation??-185*this.layer;
     this.course.root.visible=!!frame.race;
     this.scenery.visible=!frame.race;
-    this.scenery.position.y=floor;
+    // The crater wall stays fixed; floors drop inside it.
+    this.scenery.position.y=0;
     if(frame.race && frame.gates)this.course.update(frame.gates,frame.finish??-1764,frame.tick-1+frame.alpha);
     this.molten.position.set(0,frame.race?-137:-396,frame.race?-820:0);
     this.molten.scale.setScalar(frame.race?4.6:large?2.75:1.45);
@@ -790,6 +791,17 @@ function RenderSettings() {
   const [camera,setCamera]=useState(cameraMode);
   const [phones,setPhones]=useState(headsetEnabled);
   const matchCamera=document.getElementById("match-camera");
+  // Control presets in game.js switch the camera through this event.
+  useEffect(()=>{
+    const apply=(e:Event)=>{
+      const next=(e as CustomEvent).detail as CameraMode;
+      if(!["chase","auto","wide","free"].includes(next))return;
+      cameraMode=next;setCamera(next);
+      try{localStorage.setItem("last-one-camera-v2",next);}catch{/* optional */}
+    };
+    window.addEventListener("last-one-camera",apply);
+    return ()=>window.removeEventListener("last-one-camera",apply);
+  },[]);
   const cameraSelect=()=> <label>Камера <select value={camera} onChange={event=>{
     cameraMode=event.target.value as CameraMode;
     event.currentTarget.blur();
@@ -833,7 +845,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=friends-1";
+    runtime.src="game.js?v=friends-2";
     runtime.addEventListener("load",()=>{
       if(lobby) lobby.disabled=false;
       if(status) status.textContent="";

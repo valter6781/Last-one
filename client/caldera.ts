@@ -96,6 +96,7 @@ export function caldera(scene:T.Scene,studio=false){
   };
 }
 
+const DEPTH=400;
 export function shelves(){
   const group=new T.Group();
   const rock=new T.CylinderGeometry(.94,.7,1,6,4);
@@ -118,7 +119,7 @@ export function shelves(){
     s.vertexShader="varying float altitude;\n"+s.vertexShader.replace("#include <project_vertex>",
       "#include <project_vertex>\n altitude=(modelMatrix*instanceMatrix*vec4(position,1.)).y;");
     s.fragmentShader="varying float altitude;\n"+s.fragmentShader.replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
-      float heat=exp(-abs(altitude+24.)*.078);
+      float heat=exp(-abs(altitude+396.)*.078);
       totalEmissiveRadiance+=vec3(.98,.062,.003)*heat*(.25+.17*normal.y);`);
   };
   const columns=new T.InstancedMesh(rock,stone,208);
@@ -127,6 +128,8 @@ export function shelves(){
   let n=0;
   const rand=(i:number)=>T.MathUtils.euclideanModulo(Math.sin(i*171.49+45.6)*47183,1);
   function column(a:number,r:number,top:number,height:number,w:number){
+    // Columns run from their crest down past the third floor to the lava.
+    height+=DEPTH;
     part.position.set(Math.cos(a)*r,top-.5*height,Math.sin(a)*r);
     part.scale.set(w,height,w*(.82+.34*rand(n)));
     part.rotation.set(.06*rand(n),a*3,(rand(n+7)-.5)*.14);
