@@ -283,3 +283,7 @@ html.embedded select{pointer-events:none}
 .pick-box button.on{border-color:#ffd75a;background:#3a2a10;color:#ffe08a}
 /* Loading percentage is visible on phones while the models download */
 html.embedded body:not(.in-match) #status:not(:empty){display:block!important;position:fixed;left:50%;top:auto;bottom:78px;transform:translateX(-50%);z-index:5;margin:0;padding:6px 14px;border-radius:12px;background:#140b2ce6;color:#fff;font-weight:800;font-size:14px;pointer-events:none}
+
+/* No text selection, magnifier or copy menu on long presses (iOS); the nickname field still works */
+html,body,body *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+input,textarea,[contenteditable=true]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}

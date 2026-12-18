@@ -1,4 +1,8 @@
 "use strict";
+// Long presses must never select text or open the copy / translate menu.
+const editable = e => e.target.closest?.("input,textarea,[contenteditable=true]");
+document.addEventListener("selectstart", e => { if (!editable(e)) e.preventDefault(); });
+document.addEventListener("contextmenu", e => { if (!editable(e)) e.preventDefault(); });
 // Stop the page from zooming on phones (double tap, pinch, focusing an input).
 for (const name of ["gesturestart","gesturechange","gestureend"]) document.addEventListener(name, e => e.preventDefault(), {passive:false});
 let lastTap = 0;
