@@ -1,0 +1,929 @@
+mod season;
+mod course;
+use axum::{
+    extract::{ws::{Message, WebSocket, WebSocketUpgrade}, Path, Query, State},
+    response::IntoResponse,
+    routing::get,
+    Router,
+};
+use serde::{Deserialize, Serialize};
+use std::{collections::{HashMap,HashSet}, sync::{Arc, Mutex}, time::Duration};
+use tokio::sync::watch;
+use tower_http::services::ServeDir;
+
+
+#[cfg(test)]
+mod royale_tests {
+    use super::*;
+    fn duel()->Match {
+        let mut game=Match::new(4);
+        game.starts_in=0;
+        for (i,f) in game.fighters.iter_mut().enumerate() {
+            f.bot=false; f.x=36.0*i as f32;f.y=0.0;
+        }
+        game
+    }
+    #[test]
+    fn ability_uses_server_loadout_and_timeouts(){
+        let mut g=duel();
+        g.fighters[0].skill=1;g.fighters[1].skill=2;
+        for f in &mut g.fighters{f.input.skill=1;}
+        g.step();
+        assert_eq!(g.fighters[0].shield,90);
+        assert_eq!(g.fighters[0].velocity[0],0.);
+        assert_eq!(g.fighters[1].recharge,750);
+        g.fighters[0].input.skill=2;
+        g.step();assert_eq!(g.fighters[0].shield,89);
+        let mut h=duel();
+        h.fighters[0].skill=3;h.fighters[0].input.skill=1;
+        h.step();assert_eq!(h.fighters[0].y,-124.);
+    }
+    #[test]
+    fn a_jump_can_dodge_a_pulse(){
+        let mut g=duel();
+        g.fighters[1].air=9;g.fighters[1].lift=58.;
+        g.fighters[0].input.push=1;
+        g.step();
+        assert_eq!(g.fighters[1].hit_flash,0);
+        let mut grounded=duel();
+        grounded.fighters[0].input.push=1;
+        grounded.step();
+        assert!(grounded.fighters[1].velocity[0]>10.0);
+    }
+    #[test]
+    fn load_breaks_the_floor_and_resets(){
+        let mut g=duel();
+        let before=g.tiles[36].falls_at;
+        for _ in 0..45 {g.step();}
+        assert!(!g.breaking.is_empty());
+        assert!(g.tiles[36].falls_at<before);
+        g.over=true;g.reset_in=1;g.step();
+        assert!(g.breaking.is_empty());
+        assert_eq!(g.tiles[36].falls_at,before);
+    }
+    #[test]
+    fn three_tick_grace_and_one_double_jump(){
+        let mut g=duel();
+        g.fighters[0].x=500.0;
+        for _ in 0..2 { g.step(); }
+        g.fighters[0].input.jump=1;
+        g.step();
+        assert_eq!(g.fighters[0].air,AIR_TICKS);
+        g.fighters[0].input.jump=2;
+        g.step();
+        assert_eq!(g.fighters[0].air,FLIP_TICKS);
+        assert!(g.fighters[0].flip);
+        g.fighters[0].input.jump=3;
+        g.step();
+        assert_eq!(g.fighters[0].air,FLIP_TICKS-1);
+    }
+    #[test]
+    fn second_impulse_is_continuous_and_landing_resets_it(){
+        let mut g=duel();
+        // Keep a free landing tile while the opponent breaks its own.
+        g.fighters[1].x=145.;
+        g.fighters[0].input.jump=1;
+        for _ in 0..13{g.step();}
+        let high=altitude(&g.fighters[0]);
+        g.fighters[0].input.jump=2;
+        g.step();
+        assert!((altitude(&g.fighters[0])-high).abs()<1.);
+        for _ in 0..10{g.step();}
+        assert!(altitude(&g.fighters[0])>high+25.);
+        for _ in 10..FLIP_TICKS{g.step();}
+        assert!(g.fighters[0].alive && !g.fighters[0].flip && g.fighters[0].air==0);
+        g.fighters[0].input.jump=3;
+        g.step();
+        assert_eq!(g.fighters[0].air,AIR_TICKS);
+    }
+    #[test]
+    fn clear_a_missing_hex_and_land_on_the_next_one(){
+        let mut g=duel();
+        g.fighters[1].x=-142.;
+        let gap=tile_center(1,0).0;
+        g.tiles.retain(|t| !(t.y==0.0 && (t.x-gap).abs()<0.1));
+        g.fighters[0].input.x=1.;
+        g.fighters[0].input.jump=1;
+        for _ in 0..=AIR_TICKS {g.step();}
+        let f=&g.fighters[0];
+        assert!(f.alive && f.air==0 && f.x>gap*2. && f.x<gap*2.5);
+        assert!(g.tiles.iter().any(|t| t.supports(f.x,f.y,g.tick)));
+    }
+    #[test]
+    fn three_floors_collapse_in_order(){
+        let mut g=duel();g.fighters[1].x=145.;
+        for _ in 0..16{g.step();}
+        assert_eq!(g.tiles[36].falls_at,42);
+        for level in 1..=2 {
+            while g.fighters[0].layer<level && g.tick<170{g.step();}
+            assert_eq!(g.fighters[0].layer,level);
+            for _ in 0..DROP{g.step();}
+            assert_eq!(g.fighters[0].elevation,-STOREY*level as f32);
+            assert!(g.fighters[0].alive);
+        }
+        while !g.over && g.tick<180{g.step();}
+        assert!(!g.fighters[0].alive && g.over);
+    }
+    #[test]
+    fn lower_floors_wait_for_the_first_fighter(){
+        let mut g=duel();g.fighters[1].x=145.;
+        for _ in 0..30{g.step();}
+        assert!(g.floors[1].is_none());
+        assert!(g.tiles.iter().filter(|t|t.layer>0).all(|t|t.falls_at==NEVER));
+        while g.fighters[0].layer<1 && g.tick<200{g.step();}
+        let start=g.floors[1].expect("floor 1 is live once reached");
+        assert!(g.tiles.iter().filter(|t|t.layer==1).all(|t|t.falls_at>=start+96));
+        assert!(g.floors[2].is_none());
+    }
+    #[test]
+    fn the_floor_below_catches_a_fighter_off_a_tile(){
+        let mut g=duel();g.fighters[1].x=145.;
+        // A spot between two tiles of the floor below, 40 units from the nearest centre.
+        let (x,_)=tile_center(1,0);
+        g.fighters[0].x=x*0.5+20.;g.fighters[0].y=0.;
+        g.tiles.retain(|t| t.layer!=1 || (t.x-x).abs()>1. || t.y.abs()>1.);
+        let gone:Vec<_>=g.tiles.iter().enumerate().filter(|(_,t)|t.layer==0).map(|(i,_)|i).collect();
+        for i in gone{g.tiles[i].falls_at=0;}
+        g.wear=vec![0;g.tiles.len()];
+        for _ in 0..(3+DROP as u32+2){g.step();}
+        let f=&g.fighters[0];
+        assert!(f.alive && f.layer==1, "caught on floor 1, got layer {} alive {}",f.layer,f.alive);
+    }
+    #[test]
+    fn friends_room_waits_for_the_host(){
+        let mut g=Match::new(4).friends();
+        assert!(g.fighters.is_empty());
+        let mut host=Fighter::new(100,false,0,false);host.input.start=0;
+        let guest=Fighter::new(101,false,1,false);
+        g.fighters.push(host);g.fighters.push(guest);
+        for _ in 0..400{g.step();}
+        assert!(g.lobby && g.tick==0 && g.host==Some(100));
+        g.fighters[1].input.start=1;g.step();
+        assert!(g.lobby, "only the host starts");
+        g.fighters[0].input.start=1;g.step();
+        assert!(!g.lobby);
+        for _ in 0..95{g.step();}
+        assert_eq!(g.fighters.len(),4,"bots fill the free places");
+        assert!(g.tick>0);
+        g.over=true;g.reset_in=1;g.step();
+        assert!(g.lobby && g.fighters.iter().all(|f|!f.bot));
+    }
+    #[test]
+    fn profile_survives_a_new_round(){
+        let mut g=duel();
+        g.fighters[0].name=nickname("Бегун<script>");
+        g.fighters[0].skin=9;
+        g.over=true;g.reset_in=1;g.step();
+        assert_eq!(g.fighters[0].name,"Бегунscript");
+        assert_eq!(g.fighters[0].skin,9);
+    }
+}
+#[derive(Clone, Copy, Default, Deserialize)]
+struct Input {
+    x: f32,
+    y: f32,
+    push: u32,
+    #[serde(default)]
+    jump: u32,
+    #[serde(default)]
+    dash: u32,
+    #[serde(default)]
+    skill:u32,
+    #[serde(default)]
+    start:u32,
+}
+
+#[derive(Serialize)]
+struct Fighter {
+    id: u64,
+    bot: bool,
+    alive: bool,
+    x: f32,
+    y: f32,
+    layer:u8,
+    drop_ticks:u8,
+    skill:u8,
+    recharge:u16,
+    shield:u8,
+    flash:u8,
+    #[serde(skip)]
+    last_skill:u32,
+    #[serde(skip)]
+    last_start:u32,
+    #[serde(skip)]
+    drop_to:Option<(f32,f32)>,
+    place:usize,
+    checkpoint:i32,
+    cooldown: u16,
+    air: u8,
+    flip: bool,
+    lift: f32,
+    #[serde(skip)]
+    flip_origin:f32,
+    elevation: f32,
+    dash_cooldown: u16,
+    dash_flash: u8,
+    hit_flash: u8,
+    skin: u8,
+    name: String,
+    flag: String,
+    #[serde(skip)]
+    grace: u8,
+    #[serde(skip)]
+    run: [f32;2],
+    pulse: u8,
+    #[serde(skip)]
+    velocity: [f32; 2],
+    #[serde(skip)]
+    slot: usize,
+    #[serde(skip)]
+    input: Input,
+    #[serde(skip)]
+    last_push: u32,
+    #[serde(skip)]
+    last_jump: u32,
+    #[serde(skip)]
+    last_dash: u32,
+    #[serde(skip)]
+    facing: [f32; 2],
+}
+
+const NAMES: [&str;20] = ["Nova","Boba","LuckyCat","Mochi","Sky","Rin","Satoshi","Echo","Zika","Tobi","Fox","Nyx","Milo","Juno","Storm","Niko","Kira","DeGen","Pixel","Luna"];
+const FLAGS: [&str;12] = ["UA","PL","JP","DE","FR","IT","NL","CA","US","GB","BR","ES"];
+const SKINS: u8 = 10;
+fn nickname(input: &str) -> String {
+    let result:String=input.chars().filter(|c| c.is_alphanumeric() || *c=='_' || *c=='-').take(12).collect();
+    if result.is_empty() { "Игрок".to_owned() } else { result }
+}
+impl Fighter {
+    fn new(id: u64, bot: bool, slot: usize, large: bool) -> Self {
+        let spawns = [(0, -2), (1, 1), (-2, 1), (2, -1), (0, 2), (-1, -1), (2, -2), (-2, 2)];
+        let (q, r) = if large { LARGE_SPAWNS[slot] } else { spawns[slot] };
+        let (x, y) = tile_center(q, r);
+        let elevation = if large { terrace(q, r) } else { 0.0 };
+        Self { id, bot, alive: true, x, y, air: 0, flip:false, lift:0., flip_origin:0., elevation,
+            layer:0, drop_ticks:0, skill:0,recharge:0,shield:0,flash:0,last_skill:0,last_start:0,drop_to:None, place:0, checkpoint:0, cooldown: 0, pulse: 0, velocity: [0.0; 2], slot, input: Input::default(), last_push: 0, last_jump: 0,
+            last_dash: 0, facing: [0.0, -1.0], dash_cooldown: 0, dash_flash: 0,
+            hit_flash: 0, skin: if bot { ((slot*3+1) as u8) % SKINS } else { 0 },
+            name:NAMES[slot].into(),flag:FLAGS[slot%FLAGS.len()].into(),grace:3,run:[0.0;2] }
+    }
+}
+
+const AIR_TICKS:u8=24;
+const FLIP_TICKS:u8=30;
+const JUMP_HEIGHT:f32=66.0;
+const AIR_SPEED:f32=6.85;
+const HEX: f32 = 42.0;
+const LARGE_CAPACITY: usize = 20;
+const LARGE_SPAWNS: [(i32, i32); LARGE_CAPACITY] = [
+    (-5, 2), (1, -5), (3, 2), (0, 2), (2, 0),
+    (0, -2), (-2, 0), (-2, 2), (2, -2), (-4, 0),
+    (0, 4), (4, 0), (0, -4), (-4, 4), (4, -4),
+    (2, 3), (5, -2), (2, -5), (-2, -3), (-3, 5),
+];
+
+fn terrace(q: i32, r: i32) -> f32 {
+    // Slopes encoded as one-step changes between neighboring hexes.
+    let east = (q + (r + 1).div_euclid(2) - 1).clamp(0, 3);
+    let west = (-q - r.div_euclid(2) - 2).clamp(0, 2);
+    (east - west) as f32 * 9.0
+}
+
+#[derive(Serialize)]
+struct Tile {
+    layer:u8,
+    // Lower floors start crumbling only after a fighter reaches them.
+    // `rel` is the delay from that moment. Floor 0 uses absolute `falls_at`.
+    rel:u32,
+    x: f32,
+    y: f32,
+    falls_at: u32,
+    height: f32,
+}
+
+impl Tile {
+    fn supports(&self, x: f32, y: f32, tick: u32) -> bool {
+        let dx = (x - self.x).abs();
+        let dy = (y - self.y).abs();
+        tick < self.falls_at && dx <= HEX * 3.0_f32.sqrt() / 2.0
+            && dy + dx / 3.0_f32.sqrt() <= HEX
+    }
+}
+
+fn tile_center(q: i32, r: i32) -> (f32, f32) {
+    (HEX * 3.0_f32.sqrt() * (q as f32 + r as f32 / 2.0), HEX * 1.5 * r as f32)
+}
+
+fn lava_hex(large: bool) -> Vec<Tile> {
+    let radius: i32 = if large { 8 } else { 3 };
+    let mut cells = Vec::new();
+    for q in -radius..=radius {
+        for r in -radius..=radius {
+            let ring = q.abs().max(r.abs()).max((q + r).abs());
+            if ring <= radius {
+                cells.push((ring, (q * 19 + r * 31).rem_euclid(if large { 223 } else { 37 }), q, r));
+            }
+        }
+    }
+    cells.sort_by_key(|&(ring, order, _, _)| (std::cmp::Reverse(ring), order));
+    cells.into_iter().enumerate().map(|(index, (_, _, q, r))| {
+        let (x, y) = tile_center(q, r);
+        let index = index as u32;
+        let falls_at = if large {
+            420 + index * 22 - index.saturating_sub(105) * 9
+        } else {
+            210 + index * 37 - index.saturating_sub(19) * 15
+        };
+        Tile { x, y, layer:0, rel:0, falls_at, height: if large { terrace(q, r) } else { 0.0 } }
+    }).collect()
+}
+
+const STOREY:f32=185.;
+const NEVER:u32=u32::MAX;
+const DROP:u8=14;
+fn arena(large:bool)->Vec<Tile>{
+    let mut all=lava_hex(large);
+    for level in 1..=2 {
+        for (i,mut tile) in lava_hex(large).into_iter().enumerate(){
+            let ring=(tile.x.hypot(tile.y)/72.75).round() as u32;
+            tile.layer=level;
+            tile.height=-STOREY*level as f32+if level==1{
+                // Ice ridges run across the outer ring.
+                if ring%2==0{0.}else{8.}
+            }else{
+                // A low volcanic bowl protected by a raised rim.
+                (ring as f32*4.).min(16.)
+            };
+            let first=if large{420}else{210};
+            let (grace,pace)=if level==1{(120.,0.72)}else{(96.,0.58)};
+            tile.rel=grace as u32+((tile.falls_at-first) as f32*pace) as u32+(i as u32*17%49);
+            tile.falls_at=NEVER;
+            all.push(tile);
+        }
+    }
+    all
+}
+#[derive(Serialize)]
+struct Match {
+    race:bool,
+    #[serde(skip)]
+    gates:Vec<course::Gate>,
+    finish_at:u32,
+    fighters: Vec<Fighter>,
+    #[serde(skip)]
+    tiles: Vec<Tile>,
+    #[serde(skip)]
+    wear: Vec<u16>,
+    // Dynamic deadlines supplement the original map, even if a snapshot was dropped.
+    breaking: Vec<(usize,u32)>,
+    tick: u32,
+    winner: Option<u64>,
+    over: bool,
+    capacity: usize,
+    #[serde(skip)]
+    reset_in: u16,
+    starts_in: u16,
+    // Tick at which each floor started to crumble (None = nobody reached it yet).
+    floors:[Option<u32>;3],
+    // Friends rooms wait in a lobby until the host presses Start.
+    friends:bool,
+    lobby:bool,
+    host:Option<u64>,
+}
+
+fn unit(x: f32, y: f32) -> [f32; 2] {
+    let length = x.hypot(y).max(1.0);
+    [x / length, y / length]
+}
+
+fn resolve_fighter_contacts(fighters: &mut [Fighter]) {
+    const DIAMETER: f32 = 30.0;
+    const MAX_DISPLACEMENT: f32 = 1.8;
+    let mut offsets = vec![[0.0_f32; 2]; fighters.len()];
+    let heights: Vec<_> = fighters.iter().map(|fighter| {
+        altitude(fighter)
+    }).collect();
+    for (i, a) in fighters.iter().enumerate().filter(|(_, fighter)| fighter.alive && fighter.place==0 && fighter.drop_ticks==0) {
+        for (j, b) in fighters.iter().enumerate().skip(i + 1).filter(|(_, fighter)| fighter.alive && fighter.place==0 && fighter.drop_ticks==0) {
+            if (heights[i] - heights[j]).abs() >= 23.0 {
+                continue;
+            }
+            let (dx, dy) = (b.x - a.x, b.y - a.y);
+            let squared = dx * dx + dy * dy;
+            if squared >= DIAMETER * DIAMETER {
+                continue;
+            }
+            let distance = squared.sqrt();
+            let normal = if distance > 0.001 {
+                [dx / distance, dy / distance]
+            } else {
+                [if a.id < b.id { 1.0 } else { -1.0 }, 0.0]
+            };
+            let nudge = ((DIAMETER - distance) * 0.17).min(1.25);
+            for axis in 0..2 {
+                offsets[i][axis] -= normal[axis] * nudge;
+                offsets[j][axis] += normal[axis] * nudge;
+            }
+        }
+    }
+    for (fighter, [x, y]) in fighters.iter_mut().zip(offsets) {
+        let scale = MAX_DISPLACEMENT / x.hypot(y).max(MAX_DISPLACEMENT);
+        fighter.x += x * scale;
+        fighter.y += y * scale;
+    }
+}
+
+#[cfg(test)]
+mod contact_tests {
+    use super::*;
+
+    fn pair() -> [Fighter; 2] {
+        let mut fighters = [Fighter::new(20, false, 0, false), Fighter::new(21, true, 1, false)];
+        (fighters[0].x, fighters[0].y) = (0.0, 0.0);
+        (fighters[1].x, fighters[1].y) = (20.0, 0.0);
+        fighters
+    }
+
+    #[test]
+    fn overlap_shares_a_small_displacement() {
+        let mut fighters = pair();
+        resolve_fighter_contacts(&mut fighters);
+        let a = fighters[0].x;
+        let b = fighters[1].x;
+        assert!(a < 0.0 && a >= -1.8 && b > 20.0 && b <= 21.8);
+        assert!((a + b - 20.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn jumps_and_eliminated_fighters_clear_contacts() {
+        let mut fighters = pair();
+        fighters[1].air = 7;
+        fighters[1].lift = 52.;
+        resolve_fighter_contacts(&mut fighters);
+        assert_eq!(fighters[0].x, 0.0);
+        fighters[1].air = 0;
+        fighters[1].lift = 0.;
+        fighters[1].alive = false;
+        resolve_fighter_contacts(&mut fighters);
+        assert_eq!(fighters[0].x, 0.0);
+    }
+}
+
+fn altitude(f:&Fighter)->f32 {
+    f.elevation + f.lift
+}
+impl Match {
+    fn new(capacity: usize) -> Self {
+        let large = capacity == LARGE_CAPACITY;
+        let bots = if capacity == 4 { 2 } else { 3 };
+        let tiles=arena(large);
+        Self {race:false,gates:vec![],finish_at:2700, fighters: (0..bots).map(|slot| Fighter::new(slot as u64, true, slot, large)).collect(), wear:vec![0;tiles.len()], tiles,breaking:vec![],
+            tick: 0, winner: None, over: false, capacity, reset_in: 0, starts_in: 180,
+            floors:[Some(0),None,None], friends:false, lobby:false, host:None }
+    }
+
+    fn friends(mut self) -> Self {
+        self.friends=true;
+        self.lobby=true;
+        self.fighters.clear();
+        self
+    }
+
+    fn activate_floor(&mut self, layer:u8) {
+        let l=layer as usize;
+        if l>=3 || self.floors[l].is_some() { return; }
+        self.floors[l]=Some(self.tick);
+        for tile in self.tiles.iter_mut().filter(|t| t.layer==layer && t.falls_at==NEVER) {
+            tile.falls_at=self.tick+tile.rel;
+        }
+    }
+
+    fn free_slot(&self) -> Option<usize> {
+        (0..self.capacity).find(|slot| self.fighters.iter().all(|fighter| fighter.slot != *slot))
+    }
+
+    fn step(&mut self) {
+        if self.over {
+            self.reset_in -= 1;
+            if self.reset_in == 0 {
+                let reserved: HashSet<_> = self.fighters.iter()
+                    .filter(|fighter| !fighter.bot).map(|fighter| fighter.slot).collect();
+                self.fighters.retain(|fighter| !fighter.bot || !reserved.contains(&fighter.slot));
+                for fighter in &mut self.fighters {
+                    let input = fighter.input;
+                    let skill=fighter.skill;
+                    let skin = fighter.skin;
+                    let name = std::mem::take(&mut fighter.name);
+                    let flag = std::mem::take(&mut fighter.flag);
+                    *fighter = Fighter::new(fighter.id, fighter.bot, fighter.slot, self.capacity == LARGE_CAPACITY);
+                    fighter.input = input;
+                    fighter.skin = skin;fighter.skill=skill;fighter.last_skill=input.skill;
+                    fighter.name = name;
+                    fighter.flag = flag;
+                    fighter.last_push = input.push;
+                    fighter.last_jump = input.jump;
+                    fighter.last_dash = input.dash;
+                }
+                if self.race{
+                    self.finish_at=2700;
+                    self.fighters.iter_mut().for_each(course::start);
+                }else{self.tiles=arena(self.capacity==LARGE_CAPACITY);}
+                self.wear.fill(0);
+                self.breaking.clear();
+                self.floors=[Some(0),None,None];
+                self.tick = 0;
+                self.starts_in = 150;
+                if self.friends {
+                    self.fighters.retain(|f| !f.bot);
+                    self.lobby=true;
+                    self.starts_in=90;
+                }
+
+                self.winner = None;
+                self.over = false;
+            }
+            return;
+        }
+        if self.friends {
+            self.host=self.fighters.iter().filter(|f| !f.bot).map(|f| f.id).min();
+        }
+        if self.lobby {
+            let host=self.host;
+            let mut go=false;
+            for fighter in &mut self.fighters {
+                if self.race {course::start(fighter);}
+                if Some(fighter.id)==host && fighter.input.start!=fighter.last_start { go=true; }
+                fighter.last_start=fighter.input.start;
+                fighter.last_push = fighter.input.push;
+                fighter.last_jump = fighter.input.jump;
+                fighter.last_dash = fighter.input.dash;
+                fighter.last_skill=fighter.input.skill;
+            }
+            if go { self.lobby=false; self.starts_in=90; }
+            return;
+        }
+        if self.starts_in > 0 {
+            self.starts_in -= 1;
+            if self.starts_in == 0 {
+                while let Some(slot) = self.free_slot() {
+                    self.fighters.push(Fighter::new(slot as u64, true, slot, self.capacity==LARGE_CAPACITY));
+                }
+            }
+            for fighter in &mut self.fighters {
+                if self.race {course::start(fighter);}
+                fighter.last_push = fighter.input.push;
+                fighter.last_jump = fighter.input.jump;
+                fighter.last_dash = fighter.input.dash;
+                fighter.last_skill=fighter.input.skill;
+            }
+            return;
+        }
+        self.tick += 1;
+
+        let mut pushes = Vec::new();
+        for index in 0..self.fighters.len() {
+            let fighter = &self.fighters[index];
+            if !fighter.alive || fighter.place>0 { continue; }
+            let (direction, push, jump) = if fighter.bot && self.race {course::steer(fighter,self.tick,&self.gates)}else if fighter.bot {
+                let target = self.fighters.iter().filter(|other| other.alive && other.layer==fighter.layer && other.id != fighter.id)
+                    .min_by(|a, b| (a.x-fighter.x).hypot(a.y-fighter.y)
+                        .total_cmp(&(b.x-fighter.x).hypot(b.y-fighter.y)));
+                let (dx, dy) = target.map_or((0.0, 0.0), |other| (other.x-fighter.x, other.y-fighter.y));
+                let orbit = ((self.tick as f32 / 25.0) + fighter.id as f32 * 2.0).sin() * 30.0;
+                let pursuit = unit(dx - dy.signum() * orbit, dy + dx.signum() * orbit);
+                let safe_ahead = self.tiles.iter().any(|tile| tile.layer==fighter.layer && tile.supports(
+                    fighter.x + pursuit[0] * 30.0, fighter.y + pursuit[1] * 30.0, self.tick + 45));
+                let refuge = self.tiles.iter().filter(|tile| tile.layer==fighter.layer && tile.falls_at > self.tick + 75)
+                    .min_by(|a, b| (a.x - fighter.x).hypot(a.y - fighter.y)
+                        .total_cmp(&(b.x - fighter.x).hypot(b.y - fighter.y)));
+                let direction = if safe_ahead {
+                    pursuit
+                } else {
+                    refuge.map_or(pursuit, |tile| unit(tile.x - fighter.x, tile.y - fighter.y))
+                };
+                (direction, dx.hypot(dy) < 65.0 && (self.tick as u64 + fighter.id * 11) % 17 == 0,
+                    !safe_ahead && refuge.is_some() && self.tick % 19 == (fighter.id as u32 % 19))
+            } else {
+                (unit(fighter.input.x, fighter.input.y), fighter.input.push != fighter.last_push,
+                    fighter.input.jump != fighter.last_jump)
+            };
+            let fighter = &mut self.fighters[index];
+            fighter.cooldown = fighter.cooldown.saturating_sub(1);
+            fighter.pulse = fighter.pulse.saturating_sub(1);
+            fighter.last_push = fighter.input.push;
+            fighter.last_jump = fighter.input.jump;
+            let second=jump && !fighter.bot && fighter.air>0 && !fighter.flip;
+            if second {
+                fighter.flip=true;
+                fighter.air=FLIP_TICKS;
+                fighter.flip_origin=fighter.lift;
+            }else {
+                fighter.air=fighter.air.saturating_sub(1);
+                if fighter.air==0 {fighter.flip=false;}
+            }
+            fighter.dash_cooldown = fighter.dash_cooldown.saturating_sub(1);
+            fighter.dash_flash = fighter.dash_flash.saturating_sub(1);
+            fighter.hit_flash = fighter.hit_flash.saturating_sub(1);
+            if direction[0].hypot(direction[1]) > 0.12 {
+                let length = direction[0].hypot(direction[1]);
+                fighter.facing = [direction[0] / length, direction[1] / length];
+            }
+            fighter.shield=fighter.shield.saturating_sub(1);
+            fighter.recharge=fighter.recharge.saturating_sub(1);
+            fighter.flash=fighter.flash.saturating_sub(1);
+            if fighter.input.skill!=fighter.last_skill && fighter.drop_ticks==0 && fighter.recharge==0{
+                match fighter.skill{
+                    1=>{fighter.shield=90;fighter.recharge=660;}
+                    2=>{fighter.flash=13;fighter.recharge=750;pushes.push((index,true));}
+                    3=>{
+                        fighter.flash=10;fighter.recharge=540;
+                        fighter.x+=fighter.facing[0]*124.;
+                        fighter.y+=fighter.facing[1]*124.;
+                    }
+                    _=>{}
+                }
+            }
+            fighter.last_skill=fighter.input.skill;
+            if fighter.input.dash != fighter.last_dash && fighter.dash_cooldown == 0 {
+                fighter.dash_cooldown = 105;
+                fighter.dash_flash = 9;
+                fighter.velocity[0] += fighter.facing[0] * 14.0;
+                fighter.velocity[1] += fighter.facing[1] * 14.0;
+            }
+            fighter.last_dash = fighter.input.dash;
+            if jump && fighter.air == 0 && fighter.grace > 0 {
+                fighter.grace = 0;
+                fighter.air = AIR_TICKS;
+                // A timely jump can recover some control after a hit.
+                if fighter.hit_flash>0 && fighter.dash_flash==0 {
+                    for speed in &mut fighter.velocity { *speed *= 0.40; }
+                }
+            }
+            let t=fighter.air as f32 / (if fighter.flip {FLIP_TICKS} else {AIR_TICKS}) as f32;
+            fighter.lift=(std::f32::consts::PI*t).sin().max(0.)*(if fighter.flip {74.}else{JUMP_HEIGHT})
+                +if fighter.flip {t*fighter.flip_origin}else{0.};
+            if push && fighter.flash==0 && fighter.drop_ticks==0 && fighter.cooldown == 0 {
+                fighter.cooldown = 72;
+                fighter.pulse = 10;
+                pushes.push((index,false));
+            }
+            let speed=if fighter.air>0 {AIR_SPEED} else {5.45};
+            let acceleration = if fighter.air>0 {if direction==[0.0;2] {0.145} else {0.35}} else if direction == [0.0;2] {0.60} else {0.43};
+            for axis in 0..2 {
+                fighter.run[axis] += (direction[axis]*speed - fighter.run[axis])*acceleration;
+            }
+            fighter.x += fighter.run[0] + fighter.velocity[0];
+            fighter.y += fighter.run[1] + fighter.velocity[1];
+            fighter.velocity = [fighter.velocity[0] * 0.87, fighter.velocity[1] * 0.87];
+        }
+        for (index,strong) in pushes {
+            let radius=if strong{148.}else{76.};
+            let (x, y) = (self.fighters[index].x, self.fighters[index].y);
+            let source_height=altitude(&self.fighters[index]);
+            for (other_index, other) in self.fighters.iter_mut().enumerate() {
+                if index == other_index || other.shield>0 || other.place>0 || other.drop_ticks>0 || !other.alive { continue; }
+                let (dx, dy) = (other.x - x, other.y - y);
+                let distance = dx.hypot(dy);
+                if distance < radius && (source_height-altitude(other)).abs()<31.0 {
+                    let impulse=if strong{23.}else{11.0+8.0*(1.0-distance/radius)};
+                    let direction = if distance < 0.1 { [1.0, 0.0] } else { unit(dx, dy) };
+                    other.hit_flash = 12;
+                    other.velocity[0] += direction[0] * impulse;
+                    other.velocity[1] += direction[1] * impulse;
+                }
+            }
+        }
+        resolve_fighter_contacts(&mut self.fighters);
+        if self.race { self.race_step(); return; }
+        let mut activate=Vec::new();
+        for fighter in &mut self.fighters {
+            if fighter.alive && fighter.air == 0 {
+                if fighter.drop_ticks>0{
+                    let n=fighter.drop_ticks as f32;
+                    let dest=-STOREY*fighter.layer as f32;
+                    fighter.elevation+=(dest-fighter.elevation)*(2.*(DROP as f32-n)+1.)/(n*(2.*DROP as f32-n));
+                    if let Some((tx,ty))=fighter.drop_to {
+                        fighter.x+=(tx-fighter.x)/n;
+                        fighter.y+=(ty-fighter.y)/n;
+                    }
+                    fighter.drop_ticks-=1;
+                    if fighter.drop_ticks==0 {fighter.drop_to=None;}
+                    if fighter.drop_ticks>0 {continue;}
+                }
+                if let Some((i,tile)) = self.tiles.iter_mut().enumerate().find(|(_,tile)| tile.layer==fighter.layer && tile.supports(fighter.x, fighter.y, self.tick)) {
+                    fighter.elevation = tile.height;
+                    fighter.grace=3;
+                    // A crowded tile heats faster. Once armed its deadline cannot move.
+                    if tile.falls_at > self.tick+26 {
+                        self.wear[i]+=1;
+                        if self.wear[i]==16-3*tile.layer as u16 {
+                            tile.falls_at=self.tick+26-3*tile.layer as u32;
+                            self.breaking.push((i,tile.falls_at));
+                        }
+                    }
+                } else if fighter.grace>0 {
+                    fighter.grace-=1;
+                } else if fighter.layer<2{
+                    fighter.layer+=1;fighter.drop_ticks=DROP;
+                    // The floor below catches a fighter who falls near one of its tiles.
+                    let (layer,tick)=(fighter.layer,self.tick);
+                    fighter.drop_to=self.tiles.iter()
+                        .filter(|t| t.layer==layer && t.falls_at>tick+DROP as u32+20)
+                        .map(|t| (t.x,t.y,(t.x-fighter.x).hypot(t.y-fighter.y)))
+                        .filter(|t| t.2<=84.)
+                        .min_by(|a,b| a.2.total_cmp(&b.2))
+                        .map(|(x,y,d)| if d<=30. {(fighter.x,fighter.y)} else {
+                            // Land well inside the tile, not on its rim.
+                            (x+(fighter.x-x)*18./d, y+(fighter.y-y)*18./d)
+                        });
+                    activate.push(layer);
+                } else {
+                    fighter.alive = false;
+                }
+            }
+        }
+        for layer in activate { self.activate_floor(layer); }
+        // If a floor has completely gone, the one below must already be live.
+        for layer in 1..3u8 {
+            if self.floors[layer as usize].is_none() && self.floors[layer as usize-1].is_some()
+                && self.tiles.iter().filter(|t| t.layer==layer-1).all(|t| t.falls_at<=self.tick) {
+                self.activate_floor(layer);
+            }
+        }
+        let mut survivors = self.fighters.iter().filter(|fighter| fighter.alive);
+        let winner = survivors.next();
+        if survivors.next().is_none() {
+            self.winner = winner.map(|fighter| fighter.id);
+            self.over = true;
+            self.reset_in = 120;
+        }
+    }
+}
+
+struct Room {
+    game: Match,
+    updates: watch::Sender<String>,
+    map: Arc<str>,
+}
+
+#[derive(Default)]
+struct Lobby {
+    season: season::Season,
+    next_id: u64,
+    rooms: HashMap<String, Room>,
+}
+
+type Shared = Arc<Mutex<Lobby>>;
+
+#[derive(Deserialize)]
+struct Appearance {
+    #[serde(default)]
+    guest: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    flag: String,
+    #[serde(default)]
+    skin: u8,
+}
+
+async fn upgrade(
+    Path((capacity, code)): Path<(usize, String)>,
+    State(lobby): State<Shared>,
+    Query(appearance): Query<Appearance>,
+    ws: WebSocketUpgrade,
+) -> impl IntoResponse {
+    ws.max_message_size(512).max_frame_size(512)
+        .on_upgrade(move |socket| play(socket, lobby, capacity, code, appearance))
+}
+
+async fn play(mut socket: WebSocket, lobby: Shared, capacity: usize, code: String, profile: Appearance) {
+    if !matches!(capacity, 4 | 8 | LARGE_CAPACITY) || code.is_empty() || code.len() > 24
+        || !code.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-') {
+        let _ = socket.send(Message::Text(r#"{"error":"Некорректная комната"}"#.into())).await;
+        return;
+    }
+    let key = format!("{capacity}/{code}");
+    let admission = {
+        let mut lobby = lobby.lock().unwrap();
+        if lobby.rooms.len()>=64 && !lobby.rooms.contains_key(&key){return;}
+        let id = lobby.next_id + LARGE_CAPACITY as u64;
+        lobby.next_id += 1;
+        if season::Season::valid(&profile.guest) && lobby.season.guests.values().any(|v|v==&profile.guest){
+            return;
+        }
+        let skill=lobby.season.ability(&profile.guest);
+        let room = lobby.rooms.entry(key.clone()).or_insert_with(|| {
+            let mut game = if code.starts_with("run-"){ Match::race(capacity) }else{Match::new(capacity)};
+            if code.starts_with("f-") || code.starts_with("run-f-") { game=game.friends(); }
+            let map = Arc::from(serde_json::json!({"tiles":game.tiles,"gates":game.gates,"finish":course::FINISH}).to_string());
+            Room { game, updates: watch::channel(String::new()).0, map }
+        });
+        let slot = room.game.free_slot().or_else(|| {
+
+            let bot = room.game.fighters.iter().rposition(|candidate| candidate.bot &&
+                !room.game.fighters.iter().any(|fighter| !fighter.bot && fighter.slot == candidate.slot))?;
+            let slot = room.game.fighters[bot].slot;
+            if room.game.starts_in > 0 { room.game.fighters.swap_remove(bot); }
+            // A player arriving mid-round reserves a bot slot for the next round.
+            Some(slot)
+        });
+        if let Some(slot) = slot {
+            let mut fighter = Fighter::new(id, false, slot, capacity == LARGE_CAPACITY);
+            if room.game.race{course::start(&mut fighter);}
+            fighter.skill=skill;
+            fighter.skin = profile.skin.min(SKINS-1);
+            fighter.name=nickname(&profile.name);
+            fighter.flag=if FLAGS.contains(&profile.flag.as_str()) { profile.flag } else { "XX".into() };
+            fighter.alive = room.game.starts_in > 0;
+            room.game.fighters.push(fighter);
+            let admission=(id,room.updates.subscribe(),Arc::clone(&room.map));
+            if season::Season::valid(&profile.guest){lobby.season.guests.insert(id,profile.guest);}
+            Some(admission)
+        } else {
+            None
+        }
+    };
+    let Some((id, mut updates, map)) = admission else {
+        let _ = socket.send(Message::Text(r#"{"error":"Комната заполнена"}"#.into())).await;
+        return;
+    };
+    if socket.send(Message::Text(format!(r#"{{"you":{id}}}"#).into())).await.is_ok()
+        && socket.send(Message::Text(map.as_ref().into())).await.is_ok() {
+        loop {
+            tokio::select! {
+                message = socket.recv() => match message {
+                    Some(Ok(Message::Text(text))) => {
+                        if let Ok(input) = serde_json::from_str::<Input>(&text) {
+                            let mut lobby = lobby.lock().unwrap();
+                            if let Some(fighter) = lobby.rooms.get_mut(&key).and_then(|room|
+                                room.game.fighters.iter_mut().find(|fighter| fighter.id == id)) {
+                                fighter.input = Input {
+                                    x: input.x.clamp(-1.0, 1.0),
+                                    y: input.y.clamp(-1.0, 1.0),
+                                    push: input.push,
+                                    jump: input.jump,
+                                    dash: input.dash,skill:input.skill,start:input.start,
+                                };
+                            }
+                        }
+                    }
+                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                    _ => {}
+                },
+                changed = updates.changed() => {
+                    if changed.is_err() { break; }
+                    let message = updates.borrow_and_update().clone();
+                    if tokio::time::timeout(Duration::from_secs(3), socket.send(Message::Text(message.into())))
+                        .await.map_or(true, |result| result.is_err()) { break; }
+                }
+            }
+        }
+    }
+    let mut lobby = lobby.lock().unwrap();
+    lobby.season.guests.remove(&id);
+    let empty = lobby.rooms.get_mut(&key).is_some_and(|room| {
+        room.game.fighters.retain(|fighter| fighter.id != id);
+        room.game.fighters.iter().all(|fighter| fighter.bot)
+    });
+    if empty { lobby.rooms.remove(&key); }
+}
+
+#[tokio::main]
+async fn main() {
+    let lobby = Shared::default();
+    lobby.lock().unwrap().season=season::Season::load();
+    let simulation = Arc::clone(&lobby);
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs_f64(1.0 / 30.0));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            interval.tick().await;
+            let mut state=simulation.lock().unwrap();
+            let Lobby{rooms,season,..}=&mut *state;
+            for room in rooms.values_mut() {
+                season.advance(&mut room.game);
+                if let Ok(snapshot) = serde_json::to_string(&room.game) {
+                    room.updates.send_replace(snapshot);
+                }
+            }
+        }
+    });
+    let app = Router::new().route("/ws/{capacity}/{code}", get(upgrade))
+        .route("/season", get(season::read).post(season::claim))
+        .fallback_service(ServeDir::new("public")).with_state(lobby);
+    // LAST_ONE_ADDR wins; hosting platforms pass PORT and need all interfaces.
+    let address = std::env::var("LAST_ONE_ADDR").ok()
+        .or_else(|| std::env::var("PORT").ok().map(|port| format!("0.0.0.0:{port}")))
+        .unwrap_or_else(|| "127.0.0.1:3000".into());
+    let listener = tokio::net::TcpListener::bind(&address).await.expect("bind arena server");
+    println!("LAST ONE listening at {address}");
+    axum::serve(listener, app).await.expect("serve arena");
+}
+
+
+
+
+
+
+

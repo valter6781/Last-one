@@ -1,0 +1,869 @@
+import * as T from "three";
+import {OrbitControls} from "three/addons/controls/OrbitControls.js";
+import {createPortal} from "react-dom";
+import {displayHeadset,headsetEnabled,cloneModel,loadArena,makeActions,parts,releaseAssets} from "./arena-assets";
+import type {Motion,Placement} from "./arena-assets";
+import {Course,type Gate} from "./course";
+import {ChaseCamera} from "./chase";
+import {ChampionHall} from "./hall";
+import {caldera,shelves} from "./caldera";
+import {makeLava,preparePrototype} from "./render-materials";
+import {useState} from "react";
+import {createRoot} from "react-dom/client";
+
+type CameraMode = "chase" | "auto" | "wide" | "free";
+type Quality = "low" | "medium" | "high";
+type Tile = {layer?:number;x:number;y:number;falls_at:number;height?:number};
+type Fighter = {shield?:number;flash?:number;skill?:number;layer?:number;drop_ticks?:number;place?:number;id:number;name?:string;flag?:string;x:number;y:number;alive:boolean;skin?:number;air?:number;flip?:boolean;lift?:number;elevation?:number;pulse?:number;dash_flash?:number;hit_flash?:number};
+type Snapshot = {tick:number;tiles:Tile[];fighters:Fighter[];over?:boolean;winner?:number|null};
+type Frame = {race?:boolean;gates?:Gate[];finish?:number;capacity?:number;tiles:Tile[];tick:number;fighters:Fighter[];previous?:Snapshot|null;alpha:number;now:number;winner?:number|null;over?:boolean;you?:number};
+type Actor = {bubble:T.Mesh;root:T.Group;rig:T.Group;limbs:T.Group[];angle:number;fall?:number;seenAlive:boolean;wave:T.Mesh;skin:number;animation?:ReturnType<typeof makeActions>;motion?:Motion;action?:T.AnimationAction};
+type ModelPart = {mesh:T.Mesh;matrix:T.Matrix4};
+type TileBatch = {mesh:T.InstancedMesh;matrix:T.Matrix4};
+
+
+
+
+
+function clonePart(part:ModelPart){
+  const model=new T.Mesh(part.mesh.geometry,part.mesh.material);
+  model.applyMatrix4(part.matrix);
+  model.castShadow=true;
+  model.receiveShadow=true;
+  return model;
+}
+
+type ArenaAssets=Awaited<ReturnType<typeof loadArena>>;
+const WHITE=new T.Color(1,1,1);
+// The next floor down is drawn darker so the floor you stand on reads clearly.
+const BELOW=new T.Color(.34,.3,.42);
+const tier = {low:{dpr:1,embers:18,shadow:0},medium:{dpr:1.35,embers:40,shadow:512},high:{dpr:1.75,embers:70,shadow:1024}};
+let cameraMode:CameraMode="chase";
+let quality:Quality = matchMedia("(pointer:coarse)").matches ? "low" : "medium";
+try {
+  const saved = localStorage.getItem("last-one-quality");
+  const savedCamera=localStorage.getItem("last-one-camera-v2");
+  if(savedCamera==="auto" || savedCamera==="wide" || savedCamera==="free") cameraMode=savedCamera;
+  if (saved === "low" || saved === "medium" || saved === "high") quality = saved;
+} catch { /* storage can be disabled in a WebView */ }
+
+
+function createEmberTexture(){
+  const size=32;
+  const bytes=new Uint8Array(size*size*4);
+  for(let y=0;y<size;y++) for(let x=0;x<size;x++){
+    const r=Math.hypot(x-15.5,y-15.5)/15.5;
+    const index=(x+y*size)*4;
+    bytes[index]=255;bytes[index+1]=226;bytes[index+2]=183;
+    bytes[index+3]=Math.round(255*Math.pow(Math.max(0,1-r*r),3));
+  }
+  const map=new T.DataTexture(bytes,size,size);
+  map.minFilter=T.LinearFilter;
+  map.magFilter=T.LinearFilter;
+  map.needsUpdate=true;
+  return map;
+}
+class Arena3D {
+  private readonly renderer:T.WebGLRenderer;
+  private readonly scene=new T.Scene();
+  private readonly camera=new T.PerspectiveCamera(39,1,5,3300);
+  private readonly hall:ChampionHall;
+  private readonly skyMap=caldera(this.scene);
+  private readonly scenery=new T.Group();
+  private readonly course=new Course();
+  private layer=0;
+  private readonly keyOffset=new T.Vector3(-250,490,400);
+  private readonly molten=new T.Mesh(new T.CircleGeometry(352,64),makeLava());
+  private readonly uplight=new T.PointLight(0xff682b,62000,590,2);
+  private readonly chase=new ChaseCamera();
+  private readonly orbit:OrbitControls;
+  private readonly orbitShift=new T.Vector3();
+  private activeCameraMode?:CameraMode;
+  private largeArena=false;
+
+  private readonly viewCenter=new T.Vector3();
+  private readonly focus=new T.Vector3(0,24,0);
+  private readonly desiredFocus=new T.Vector3();
+  private lastCameraFrame=0;
+  private nextCameraFit=0;
+  private lastRoundTick=0;
+  private readonly goal=new T.Vector3();
+  private readonly key=new T.DirectionalLight(0xffefde,2.35);
+  
+  private readonly collapseTimes=new Map<string,number>();
+  private readonly tileBatches:TileBatch[][];
+  private readonly tilePose=new T.Object3D();
+  private readonly batchMatrix=new T.Matrix4();
+  private readonly actors=new Map<number,Actor>();
+  private readonly decorMixers:T.AnimationMixer[]=[];
+  private lastRenderTime=0;
+
+
+  private readonly localMarker=new T.Mesh(new T.RingGeometry(.87,1,40),new T.MeshBasicMaterial({
+    color:0xffdd62,transparent:true,opacity:.9,depthWrite:false
+  }));
+  private readonly shadowMaterial=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    vertexShader:"varying vec2 point; void main(){point=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+    fragmentShader:"varying vec2 point; void main(){float edge=1.-smoothstep(.07,1.,dot(point,point)); gl_FragColor=vec4(.046,.012,.075,edge*.5);}"
+  });
+  private readonly shadowShape=new T.CircleGeometry(22,20);
+  private readonly shadows=new Map<number,T.Mesh>();
+  private readonly waveShape=new T.RingGeometry(.87,1,40);
+  private readonly emberTexture=createEmberTexture();
+  private readonly sparkGeometry=new T.BufferGeometry();
+  private readonly sparkPositions=new Float32Array(94*3);
+  private readonly sparkSeeds=Array.from({length:70},(_,i)=>[Math.sin(i*2.39)*310,Math.cos(i*3.77)*280,(i*67)%193,i%7]);
+  private readonly sparks:T.Points;
+  private currentQuality?:Quality;
+  private lastSize="";
+  private fpsFrames=0;
+  private fpsSince=0;
+
+  constructor(private readonly canvas:HTMLCanvasElement,private readonly art:ArenaAssets) {
+    this.renderer=new T.WebGLRenderer({canvas,antialias:quality!=="low",alpha:true,powerPreference:"high-performance"});
+    this.tileBatches=art.tiles.map(model=>parts(model.scene).map(part=>{
+      const mesh=new T.InstancedMesh(part.mesh.geometry,part.mesh.material,651);
+      mesh.count=0;
+      mesh.frustumCulled=false;
+      mesh.castShadow=true;
+      mesh.receiveShadow=true;
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      // Allocate per-instance colour before the first render so the floor below can be dimmed.
+      mesh.setColorAt(0,WHITE);
+      mesh.instanceColor!.setUsage(T.DynamicDrawUsage);
+      this.scene.add(mesh);
+      return {mesh,matrix:part.matrix};
+    }));
+    this.hall=new ChampionHall(canvas,art.characters);
+    this.renderer.outputColorSpace=T.SRGBColorSpace;
+    this.renderer.toneMapping=T.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure=1.10;
+    this.renderer.shadowMap.type=T.PCFShadowMap;
+
+    this.scene.fog=new T.Fog(0x25132f,1450,4200);
+    this.scene.add(new T.HemisphereLight(0xfff5ff,0xbd73ff,1.69),new T.AmbientLight(0xffe7d1,.16));
+    this.key.position.set(-250,490,400);
+    const edge=new T.DirectionalLight(0x66baff,2.55);
+    edge.position.set(290,90,-310);
+    this.scene.add(edge);
+    this.key.castShadow=true;
+    Object.assign(this.key.shadow.camera,{left:-300,right:300,top:300,bottom:-300,near:15,far:1050});
+    this.key.shadow.normalBias=1.5;
+    this.key.shadow.bias=-.00035;
+    this.scene.add(this.key);
+    const uplight=this.uplight;
+    uplight.position.set(24,-32,125);
+    this.scene.add(uplight);
+    this.camera.position.set(0,500,450);
+    this.orbit=new OrbitControls(this.camera,canvas);
+    this.chase.bind(canvas);
+    this.orbit.enabled=false;
+    this.orbit.enableDamping=true;
+    this.orbit.enablePan=false;
+    this.orbit.minDistance=130;
+    this.orbit.maxDistance=1650;
+    this.orbit.maxPolarAngle=Math.PI*.46;
+
+    const molten=this.molten;
+    molten.rotation.x=-Math.PI/2;
+    molten.position.y=-26;
+    this.scene.add(molten,this.course.root,this.key.target);
+    this.buildWalls();
+    this.localMarker.rotation.x=-Math.PI/2;
+    this.localMarker.visible=false;
+    this.scene.add(this.localMarker);
+    this.scene.add(this.scenery);
+    this.sparkGeometry.setAttribute("position",new T.BufferAttribute(this.sparkPositions,3).setUsage(T.DynamicDrawUsage));
+    this.sparks=new T.Points(this.sparkGeometry,new T.PointsMaterial({
+      color:0xff713f,map:this.emberTexture,size:8,transparent:true,opacity:.88,depthWrite:false,blending:T.AdditiveBlending
+    }));
+    this.sparks.frustumCulled=false;
+    this.scene.add(this.sparks);
+    window.addEventListener("pagehide",event=>{if (!event.persisted) this.dispose();},{once:true});
+  }
+
+  private buildWalls() {
+    if(!this.art.wall) this.scenery.add(shelves());
+    const place=(model:ArenaAssets["characters"][number],placement:Placement,autoplay?:string)=>{
+      const holder=new T.Group();
+      const object=cloneModel(model);
+      holder.add(object);
+      holder.position.fromArray(placement.position);
+      holder.scale.setScalar(placement.scale);
+      holder.rotation.y=T.MathUtils.degToRad(placement.yawDegrees??0);
+      this.scenery.add(holder);
+      const clip=autoplay&&model.animations.find(animation=>animation.name===autoplay);
+      if(clip){
+        const mixer=new T.AnimationMixer(object);
+        mixer.clipAction(clip).play();
+        this.decorMixers.push(mixer);
+      }
+    };
+    for(const {model,config} of this.art.decor){
+      for(const placement of config.placements) place(model,placement,config.autoplay);
+    }
+    if(this.art.wall && this.art.wallPlacement) place(this.art.wall,this.art.wallPlacement);
+  }
+  private newActor(skin:number):Actor {
+    const root=new T.Group();
+    const rig=new T.Group();
+    root.add(rig);
+    const limbs:T.Group[]=[];
+    const asset=this.art.characters[skin]??this.art.characters[0];
+    const authored=asset.config.profile!=="prototype" || asset.animations.length>0;
+    const object=authored?cloneModel(asset):undefined;
+    const animation=object?makeActions(asset,object):undefined;
+    if(object){
+      rig.add(object);
+      for(const name of asset.config.limbs??[]){
+        const limb=object.getObjectByName(name);
+        if(limb instanceof T.Group) limbs.push(limb);
+      }
+    } else for(const part of parts(asset.scene)){
+      const model=clonePart(part);
+      if(asset.config.limbs?.includes(part.mesh.name)){
+        model.updateMatrixWorld(true);
+        const bounds=new T.Box3().setFromObject(model);
+        const pivot=new T.Group();
+        bounds.getCenter(pivot.position);
+        pivot.position.y=bounds.max.y-2.16;
+        model.position.sub(pivot.position);
+        pivot.add(model);
+        rig.add(pivot);
+        limbs.push(pivot);
+      } else rig.add(model);
+    }
+    this.scene.add(root);
+    const contact=new T.Mesh(this.shadowShape,this.shadowMaterial);
+    contact.rotation.x=-Math.PI/2;
+    this.scene.add(contact);
+    this.shadows.set(root.id,contact);
+    const wave=new T.Mesh(this.waveShape,new T.MeshBasicMaterial({
+      color:0xfed18b,transparent:true,depthWrite:false,opacity:.7
+    }));
+    wave.rotation.x=-Math.PI/2;
+    this.scene.add(wave);
+
+    const bubble=new T.Mesh(new T.SphereGeometry(42,20,12),new T.MeshBasicMaterial({color:0x42fdff,transparent:true,opacity:.29,depthWrite:false,blending:T.AdditiveBlending}));
+    bubble.position.y=30;
+    root.add(bubble);
+    return {root,rig,bubble,limbs,angle:0,seenAlive:false,wave,skin,animation};
+  }
+
+  setHeadset(show:boolean){
+    for(const obj of this.art.characters)if(obj.config.id==="hoodie")displayHeadset(obj.scene,show);
+    for(const actor of this.actors.values())displayHeadset(actor.root,show);
+    this.hall.setHeadset(show);
+    return this.portraits("hoodie")[0];
+  }
+
+  portraits(only?:string){
+    const viewport=new T.Scene();
+    const camera=new T.OrthographicCamera(-36,36,38,-38,1,280);
+    camera.position.set(-57,52,154);
+    camera.lookAt(0,30,0);
+    const key=new T.DirectionalLight(0xffefe3,2.45);
+    key.position.set(-4,8,6);
+    const edge=new T.DirectionalLight(0x6ecbff,3.3);
+    edge.position.set(3,3,-3);
+    viewport.add(key,edge,new T.HemisphereLight(0xfffaff,0xc886ff,1.78));
+    this.renderer.setSize(216,224,false);
+    this.renderer.setClearColor(0,0);
+    this.lastSize="";
+    return this.art.characters.filter(a=>!only || a.config.id===only).map(asset=>{
+      const model=cloneModel(asset);
+      viewport.add(model);
+      this.renderer.render(viewport,camera);
+      const canvas=document.createElement("canvas");
+      canvas.width=216;
+      canvas.height=224;
+      canvas.getContext("2d")!.drawImage(this.canvas,0,0);
+      viewport.remove(model);
+      return {id:asset.config.id,label:asset.config.label,canvas};
+    });
+  }
+
+  private resize() {
+    const q=tier[quality];
+    if(this.currentQuality!==quality){
+      this.currentQuality=quality;
+      this.renderer.setPixelRatio(Math.min(devicePixelRatio||1,q.dpr));
+      this.renderer.shadowMap.enabled=q.shadow>0;
+      this.key.shadow.map?.dispose();
+      this.key.shadow.map=null;
+      this.key.shadow.mapSize.set(q.shadow||512,q.shadow||512);
+      this.sparkGeometry.setDrawRange(0,q.embers);
+      this.lastSize="";
+    }
+    const w=this.canvas.clientWidth,h=this.canvas.clientHeight;
+    if(!w||!h||this.lastSize===w+"/"+h) return;
+    this.lastSize=w+"/"+h;
+    this.renderer.setSize(w,h,false);
+    this.camera.aspect=w/h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  showHero(index:number,now:number,finish=false) {
+    this.resize();
+    const dt=this.lastRenderTime?Math.min(.1,(now-this.lastRenderTime)*.001):0;
+    this.lastRenderTime=now;
+    if(!this.previewing){
+      this.orbit.enabled=false;
+      this.chase.stop();
+      this.previewing=true;
+      this.names.forEach(plate=>plate.remove());
+      this.names.clear();
+      this.collapseTimes.clear();
+    }
+    this.hall.draw(this.renderer,index,now,dt,finish);
+  }
+  draw(frame:Frame) {
+    this.resize();
+    const {now,tick}=frame;
+    const finisher=frame.race && frame.fighters.find(f=>f.id===frame.you && f.place);
+    if(finisher){this.showHero(finisher.skin??0,now,true);return;}
+    const large=frame.capacity===20 && !frame.race;
+    const target=frame.fighters.find(f=>f.alive&&f.id===frame.you)??frame.fighters.find(f=>f.alive);
+    this.layer=target?.layer??this.layer;
+    const floor=target?.elevation??-185*this.layer;
+    this.course.root.visible=!!frame.race;
+    this.scenery.visible=!frame.race;
+    this.scenery.position.y=floor;
+    if(frame.race && frame.gates)this.course.update(frame.gates,frame.finish??-1764,frame.tick-1+frame.alpha);
+    this.molten.position.set(0,frame.race?-137:-396,frame.race?-820:0);
+    this.molten.scale.setScalar(frame.race?4.6:large?2.75:1.45);
+    this.uplight.position.set(target?.x??0,floor-32,(target?.y??0)+125);
+    this.key.target.position.set(target?.x??0,floor,target?.y??0);
+    this.key.position.copy(this.key.target.position).add(this.keyOffset);
+    if(frame.tick===0) this.collapseTimes.clear();
+    if(this.largeArena!==large){
+      this.largeArena=large;
+      this.scenery.scale.set(large?2.17:1,1,large?2.17:1);
+      this.collapseTimes.clear();
+    }
+    const t=now*.001;
+    if(this.art.tiles[2].config.profile==="prototype"){
+      const warningPulse=.78 + .54*(.5+.5*Math.sin(t*10.5));
+      for(const {mesh} of this.tileBatches[2]){
+        const material=mesh.material;
+        if(material instanceof T.MeshStandardMaterial && material.emissive.getHex()!==0){
+          material.emissiveIntensity=warningPulse;
+        }
+      }
+    }
+    const dt=this.lastRenderTime ? Math.min(.1,(now-this.lastRenderTime)/1000) : 0;
+    this.lastRenderTime=now;
+    for(const mixer of this.decorMixers) mixer.update(dt);
+    this.skyMap.update(t,large,quality==="low");
+    this.molten.material.uniforms.clock.value=t;
+    let particleCount=tier[quality].embers;
+    this.updateCamera(frame);
+    for(const batch of this.tileBatches) for(const {mesh} of batch) mesh.count=0;
+    for(const tile of frame.tiles){
+      // Show the current floor and only the one directly beneath it.
+      const depth=(tile.layer??0)-this.layer;
+      if(depth<0 || depth>1) continue;
+      const key=tile.layer+"/"+Math.round(tile.x*10)+"/"+Math.round(tile.y*10);
+      const left=tile.falls_at-tick;
+      if(left>0) this.collapseTimes.delete(key);
+      else if(!this.collapseTimes.has(key)) this.collapseTimes.set(key,now);
+      const collapsed=this.collapseTimes.get(key);
+      const age=collapsed===undefined?0:(now-collapsed)*.03;
+      if(age>=24) continue;
+      const stage=left<=0?3:left<=13?2:left<=32?1:0;
+      this.tilePose.position.set(tile.x,(tile.height??0)-age*age*.24,tile.y);
+      this.tilePose.rotation.z=age===0?0:Math.sin(tile.x+tile.y)*age*.034;
+      this.tilePose.scale.setScalar(1-age*.016);
+      this.tilePose.updateMatrix();
+      for(const {mesh,matrix} of this.tileBatches[stage]){
+        this.batchMatrix.multiplyMatrices(this.tilePose.matrix,matrix);
+        mesh.setColorAt(mesh.count,depth?BELOW:WHITE);
+        mesh.setMatrixAt(mesh.count++,this.batchMatrix);
+      }
+      if(collapsed!==undefined && age<20 && !depth){
+        const burst=quality==="low"?7:16;
+        for(let i=0;i<burst && particleCount<94;i++){
+          const angle=i*2.399;
+          const travel=6+age*(1.3+i%4);
+          const height=(tile.height??0)+2+age*(6+i%4)-age*age*.39;
+          this.sparkPositions.set([tile.x+Math.cos(angle)*travel,height,tile.y+Math.sin(angle)*travel],particleCount++*3);
+        }
+      }
+    }
+    for(const batch of this.tileBatches) for(const {mesh} of batch){
+      mesh.instanceMatrix.needsUpdate=true;
+      if(mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
+    }
+    const active=new Set(frame.fighters.map(f=>f.id));
+    for(const [id,a] of this.actors) if(!active.has(id)){
+      this.removeActor(id,a);
+    }
+    for(const fighter of frame.fighters) this.drawActor(fighter,frame,dt);
+    const mine=frame.you===undefined?undefined:this.actors.get(frame.you);
+    this.localMarker.visible=Boolean(mine?.root.visible && mine.fall===undefined);
+    if(mine && this.localMarker.visible){
+      const player=frame.fighters.find(f=>f.id===frame.you);
+      this.localMarker.position.set(mine.root.position.x,(player?.elevation??0)+3.5,mine.root.position.z);
+      this.localMarker.scale.setScalar(24);
+      const air=player?.air??0;
+      const before=frame.previous?.fighters.find(p=>p.id===frame.you);
+      this.localMarker.material.color.setHex(0xffe485);
+      if(player && before && air>0){
+        // Estimate the landing from recent movement. Dash impulse decays with each tick.
+        const weight=player.dash_flash?(1-Math.pow(.87,air))/.13:air;
+        const x=player.x+(player.x-before.x)*weight;
+        const z=player.y+(player.y-before.y)*weight;
+        const dest=frame.tiles.find(tile=>{
+          const dx=Math.abs(tile.x-x),dz=Math.abs(tile.y-z);
+          return tile.layer===player.layer && dx<=36.374 && dz+dx/Math.sqrt(3)<=42 && tile.falls_at>frame.tick+air;
+        });
+        this.localMarker.position.set(x,(dest?.height??(-19-185*this.layer))+4,z);
+        this.localMarker.scale.setScalar(17+Math.sin(air*.4)*2);
+        this.localMarker.material.color.setHex(dest?0x54ffbf:0xff3852);
+      }
+    }
+    for(let i=0;i<tier[quality].embers;i++){
+      const [x,z,phase,speed]=this.sparkSeeds[i];
+      this.sparkPositions.set([x+Math.sin(t+i)*8,((phase+t*(15+speed))%193)-38+floor,z+(frame.race?target?.y??0:0)],i*3);
+    }
+    this.sparkGeometry.setDrawRange(0,particleCount);
+    this.sparkGeometry.attributes.position.needsUpdate=true;
+    this.renderer.render(this.scene,this.camera);
+    this.nameplates(frame);
+    if(dt>=.1){
+      this.fpsSince=now;
+      this.fpsFrames=0;
+    }
+    this.fpsFrames++;
+    if(now-this.fpsSince>1200){
+      const fps=this.fpsSince?Math.round(this.fpsFrames*1000/(now-this.fpsSince)):0;
+      const meter=document.getElementById("render-meter");
+      if(meter&&fps>0) meter.textContent=`${fps} FPS · ${this.renderer.info.render.calls} вызовов`;
+      this.fpsSince=now;
+      this.fpsFrames=0;
+    }
+  }
+
+  private readonly names=new Map<number,HTMLDivElement>();
+  private readonly labelPoint=new T.Vector3();
+  private nameplates(frame:Frame){
+    const layer=document.getElementById("nameplates");
+    if(!layer) return;
+    const w=this.canvas.clientWidth,h=this.canvas.clientHeight;
+    const seen=new Set<number>();
+    const occupied:{x:number;y:number;size:number}[]=[];
+    const fighters=frame.fighters.filter(f=>f.alive && (f.layer??0)===this.layer).sort((a,b)=>Number(b.id===frame.you)-Number(a.id===frame.you)||b.y-a.y);
+    for(const f of fighters){
+      const actor=this.actors.get(f.id);
+      if(!actor || !f.name) continue;
+      const self=f.id===frame.you;
+      const p=this.labelPoint.copy(actor.root.position);
+      p.y+=f.skin===9?72:65;
+      p.project(this.camera);
+      let x=Math.round((p.x+1)*w/2),y=Math.round((1-p.y)*h/2);
+      if(p.z>1 || p.z< -1 || x<0 || x>w || y>h || y<0 || (!self && f.id>=0 && y<56 && (x<110 || x>w-125))) continue;
+      const size=Math.min(66,19+f.name.length*3.55);
+      x=T.MathUtils.clamp(x,size+3,w-size-3);
+      y=Math.max(23,y-(self?10:2));
+      let clashes=0;
+      while(occupied.some(box=>Math.abs(box.x-x)<size+box.size && Math.abs(box.y-y)<21) && clashes<3){y-=22;clashes++;}
+      if(y<20 || clashes>2) continue;
+      occupied.push({x,y,size});
+      seen.add(f.id);
+      let label=this.names.get(f.id);
+      if(!label){
+        label=document.createElement("div");
+        label.append(document.createElement("i"),document.createElement("span"));
+        this.names.set(f.id,label);
+        layer.append(label);
+      }
+      if(label.lastElementChild!.textContent!==f.name) label.lastElementChild!.textContent=f.name;
+      const flag="flag "+(f.flag||"XX");
+      if(label.firstElementChild!.className!==flag) label.firstElementChild!.className=flag;
+      label.classList.toggle("mine",self);
+      label.style.transform="translate("+x+"px,"+y+"px) translate(-50%,-100%)";
+    }
+    for(const [id,div] of this.names) if(!seen.has(id)){div.remove();this.names.delete(id);}
+  }
+  private previewing=false;
+
+  private updateCamera(frame:Frame){
+    const player=frame.fighters.find(f=>f.id===frame.you&&f.alive);
+    if(this.previewing){
+      this.camera.position.set(0,315,388);
+      this.focus.set(0,28,0);
+      this.activeCameraMode=undefined;
+      this.lastCameraFrame=0;
+      this.previewing=false;
+    }
+    if(this.activeCameraMode!==cameraMode){
+      this.activeCameraMode=cameraMode;
+      this.chase.stop();
+      this.orbit.enabled=cameraMode==="free";
+      this.nextCameraFit=0;
+      if(this.orbit.enabled){
+        this.orbit.target.copy(this.focus);
+        this.orbit.update();
+      }
+    }
+    if(cameraMode==="chase" && player){
+      const before=frame.previous?.fighters.find(f=>f.id===player.id && f.alive);
+      const old=before??player;
+      const x=T.MathUtils.lerp(old.x,player.x,frame.alpha);
+      const z=T.MathUtils.lerp(old.y,player.y,frame.alpha);
+      const floor=T.MathUtils.lerp(old.elevation??0,player.elevation??0,frame.alpha);
+      const jump=(f:Fighter)=>f.lift??0;
+      const height=T.MathUtils.lerp(jump(old),jump(player),frame.alpha);
+      const dt=T.MathUtils.clamp((frame.now-this.lastCameraFrame)*.001,0,.1);
+      const start=!this.chase.active || (frame.tick===0 && this.lastRoundTick>0);
+      this.lastRoundTick=frame.tick;
+      if(start){
+        const heading=before && frame.tick>0?this.actors.get(player.id)?.angle:undefined;
+        this.chase.start(x,z,frame.race?Math.PI:heading);
+      }
+      const eye=this.chase.update(dt,x,z,floor,height,this.camera.aspect,start);
+      this.camera.position.set(eye.x,eye.y,eye.z);
+      this.camera.rotation.set(-eye.pitch,eye.yaw,0,"YXZ");
+      this.focus.set(x,floor+29+height,z);
+      this.lastCameraFrame=frame.now;
+      return;
+    }
+    if(this.chase.active){
+      this.chase.stop();
+      this.nextCameraFit=0;
+    }
+    if(this.orbit.enabled){
+      if(player){
+        const previous=frame.previous?.fighters.find(f=>f.id===player.id&&f.alive)??player;
+        const height=(fighter:Fighter)=>(fighter.elevation??0)+(fighter.lift??0);
+        this.focus.set(T.MathUtils.lerp(previous.x,player.x,frame.alpha),
+          36+T.MathUtils.lerp(height(previous),height(player),frame.alpha),
+          T.MathUtils.lerp(previous.y,player.y,frame.alpha));
+        // Translate the orbit with the fighter while preserving the chosen angle and zoom.
+        this.orbitShift.subVectors(this.focus,this.orbit.target);
+        this.camera.position.add(this.orbitShift);
+        this.orbit.target.copy(this.focus);
+      }
+      this.orbit.update();
+      this.lastCameraFrame=frame.now;
+      return;
+    }
+    if((this.largeArena || frame.race) && player && cameraMode==="auto"){
+      const previous=frame.previous?.fighters.find(f=>f.id===player.id&&f.alive)??player;
+      const x=T.MathUtils.lerp(previous.x,player.x,frame.alpha);
+      const z=T.MathUtils.lerp(previous.y,player.y,frame.alpha);
+      const elevation=T.MathUtils.lerp(previous.elevation??0,player.elevation??0,frame.alpha);
+      const nearRim=T.MathUtils.smoothstep(Math.hypot(x,z),450,630);
+      const narrow=T.MathUtils.clamp(1/Math.max(this.camera.aspect,.55)-1,0,.7);
+      const boom=386+narrow*58+nearRim*18;
+      this.desiredFocus.set(x,elevation+35,z-24);
+      this.goal.set(x,elevation+266+narrow*54+nearRim*42,z+boom);
+      const radius=Math.hypot(this.goal.x,this.goal.z);
+      if(radius>670){
+        this.goal.x*=670/radius;
+        this.goal.z*=670/radius;
+      }
+      const dt=Math.max(0,Math.min(100,frame.now-this.lastCameraFrame));
+      const blend=this.lastCameraFrame?1-Math.exp(-dt/175):1;
+      this.lastCameraFrame=frame.now;
+      this.focus.lerp(this.desiredFocus,blend);
+      this.camera.position.lerp(this.goal,blend);
+      this.camera.lookAt(this.focus);
+      return;
+    }
+    if(frame.now>=this.nextCameraFit){
+    this.nextCameraFit=frame.now+100;
+    const visible=frame.tiles.filter(tile=>(tile.layer??0)===this.layer && tile.falls_at>frame.tick-16);
+    const fighters=frame.fighters.filter(f=>f.alive && (f.layer??0)===this.layer);
+    const tracked=cameraMode==="auto"||frame.race?player:undefined;
+    const local=tracked?visible.filter(tile=>Math.hypot(tile.x-tracked.x,tile.y-tracked.y)<=185):visible;
+    const subjects=local.length ? local : fighters;
+    if(!subjects.length) return;
+    let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+    for(const {x,y} of subjects){
+      minX=Math.min(minX,x);maxX=Math.max(maxX,x);
+      minZ=Math.min(minZ,y);maxZ=Math.max(maxZ,y);
+    }
+    const nearby=tracked?fighters.filter(f=>Math.hypot(f.x-tracked.x,f.y-tracked.y)<=170):fighters;
+    for(const {x,y} of nearby){
+      minX=Math.min(minX,x);maxX=Math.max(maxX,x);
+      minZ=Math.min(minZ,y);maxZ=Math.max(maxZ,y);
+    }
+    const centerX=(minX+maxX)/2,centerZ=(minZ+maxZ)/2;
+    this.desiredFocus.set(tracked?T.MathUtils.lerp(centerX,tracked.x,.68):centerX,21-this.layer*185,
+      tracked?T.MathUtils.lerp(centerZ,tracked.y,.68):centerZ);
+    const slope=(cameraMode==="wide"?43:37)*Math.PI/180;
+    const sin=Math.sin(slope),cos=Math.cos(slope);
+    const tangent=Math.tan(this.camera.fov*Math.PI/360);
+    const margin=cameraMode==="wide"?48:36;
+    const aspect=Math.max(this.camera.aspect,.15);
+    const halfWidth=tangent*aspect*(cameraMode==="wide"?.84:.97);
+    const halfHeight=tangent*(cameraMode==="wide"?.84:.95);
+    let distance=315+fighters.length*9;
+    for(const {x,y} of subjects){
+      const dx=Math.abs(x-this.desiredFocus.x)+margin;
+      const dz=y-this.desiredFocus.z;
+      for(const edge of [dz-margin,dz+margin]){
+        for(const height of [-20,49]){
+          const dy=height-21;
+          const along=edge*cos+dy*sin;
+          const up=dy*cos-edge*sin;
+          distance=Math.max(distance,along+dx/halfWidth,along+Math.abs(up)/halfHeight);
+        }
+      }
+    }
+
+    for(const {x,y} of nearby){
+      const dy=69,dz=y-this.desiredFocus.z;
+      const along=dz*cos+dy*sin;
+      distance=Math.max(distance,along+(Math.abs(x-this.desiredFocus.x)+19)/halfWidth,
+        along+Math.abs(dy*cos-dz*sin)/halfHeight);
+    }
+    this.goal.set(this.desiredFocus.x,this.desiredFocus.y+sin*distance,this.desiredFocus.z+cos*distance);
+    }
+    const dt=Math.max(0,Math.min(100,frame.now-this.lastCameraFrame));
+    const smooth=this.lastCameraFrame ? 1-Math.exp(-dt/310) : 1;
+    this.lastCameraFrame=frame.now;
+    this.focus.lerp(this.desiredFocus,smooth);
+    this.camera.position.lerp(this.goal,smooth);
+    this.camera.lookAt(this.focus);
+  }
+  private removeActor(id:number,actor:Actor){
+    actor.animation?.mixer.stopAllAction();
+    if(actor.animation) actor.animation.mixer.uncacheRoot(actor.animation.mixer.getRoot());
+    this.scene.remove(actor.root,actor.wave);
+    actor.bubble.geometry.dispose();
+    (actor.bubble.material as T.Material).dispose();
+    (actor.wave.material as T.Material).dispose();
+    const shadow=this.shadows.get(actor.root.id);
+    if(shadow) this.scene.remove(shadow);
+    this.shadows.delete(actor.root.id);
+    this.actors.delete(id);
+  }
+
+  private drawActor(f:Fighter,frame:Frame,dt:number){
+    if(!f.alive&&!this.actors.has(f.id)) return;
+    let actor=this.actors.get(f.id);
+    const skin=f.skin??0;
+    if(actor && actor.skin!==skin){
+      this.removeActor(f.id,actor);
+      actor=undefined;
+    }
+    if(!actor){
+      actor=this.newActor(skin);
+      this.actors.set(f.id,actor);
+    }
+    const a=actor;
+    if((f.layer??0)<this.layer){
+      a.root.visible=a.wave.visible=false;
+      const contact=this.shadows.get(a.root.id);
+      if(contact)contact.visible=false;
+      return;
+    }
+    if(frame.race && frame.tick===0)a.angle=Math.PI;
+    const old=frame.previous?.fighters.find(other=>other.id===f.id&&other.alive)??f;
+    const dx=f.x-old.x,dz=f.y-old.y;
+    const speed=Math.hypot(dx,dz);
+    const moving=speed>.6;
+    if(f.alive) {a.fall=undefined;a.seenAlive=true;}
+    else if(a.seenAlive&&a.fall===undefined) a.fall=frame.now;
+    const falling=a.fall===undefined?0:(frame.now-a.fall)/1000;
+    a.root.visible=f.alive||(a.seenAlive&&falling<.59);
+    const air=f.air??0;
+    const airFrame=(old.air??0)>=air ? T.MathUtils.lerp(old.air??0,air,frame.alpha):air;
+    const jump=T.MathUtils.lerp(old.lift??0,f.lift??0,frame.alpha);
+    const push=(f.pulse??0)/10;
+    const thrust=push>0?Math.sin(Math.PI*Math.pow(1-push,.44)):.0;
+    const win=frame.over&&frame.winner===f.id;
+    const motion:Motion=!f.alive || f.drop_ticks?"fall":win?"victory":f.hit_flash?"hit":f.dash_flash?"dash":push?"push":air?"jump":moving?"run":"idle";
+    const next=a.animation?.actions[motion];
+    if(a.motion!==motion){
+      if(next){
+        if(a.action && a.action!==next) a.action.fadeOut(.12);
+        next.reset().fadeIn(.12).play();
+      } else a.animation?.mixer.stopAllAction();
+      a.motion=motion;
+      a.action=next;
+    }
+    a.animation?.mixer.update(dt);
+    const chasing=this.chase.active && f.id===frame.you && f.alive;
+    if(a.action && motion==="run") a.action.timeScale=T.MathUtils.clamp(speed/5.45,.75,1.32);
+    const step=frame.now*(moving?.022:.006)+f.id;
+    const bounce=win?Math.abs(Math.sin(step*2))*15:air?0:moving?Math.abs(Math.sin(step))*7:Math.sin(step)*1.3;
+    const floor=T.MathUtils.lerp(old.elevation??0,f.elevation??0,frame.alpha);
+    a.root.position.set(old.x+dx*frame.alpha,floor+1+jump+(next?(motion==="run"?Math.abs(Math.sin((a.action?.time??0)*2*Math.PI/.43))*4.5:win?bounce:0):bounce)-290*falling*falling,old.y+dz*frame.alpha);
+    if(f.id<0) a.angle=-f.x*.002+.13*Math.sin(step*.23);
+    if(chasing) a.angle=this.chase.facing;
+    else if(moving&&f.alive){
+      const target=Math.atan2(dx,dz);
+      a.angle+=Math.atan2(Math.sin(target-a.angle),Math.cos(target-a.angle))*(1-Math.exp(-dt*17));
+    }
+    a.root.rotation.set(0,a.angle,falling*5);
+    if(next){
+      a.rig.rotation.set(0,0,0);
+      a.rig.scale.setScalar(1);
+    } else {
+    a.rig.rotation.x=f.dash_flash?.55:f.hit_flash?-.32:push>0?.52*thrust:air?-.17+(.25*(1-air/24)):moving?.22:0;
+    const stretch=air?1+.13*Math.sin(air/24*Math.PI):1;
+    a.rig.scale.set(1/Math.sqrt(stretch),stretch,1/Math.sqrt(stretch));
+    a.rig.rotation.z=win?Math.sin(step*2)*.16:moving?Math.sin(step)*.055:0;
+    a.limbs.forEach((limb,i)=>{
+      const swing=moving?Math.sin(step+i*Math.PI+(i<2?Math.PI:0))*.86:0;
+      limb.rotation.x=win&&i<2?2.35:push>0&&i<2?-1.75*thrust:air?i<2?-1.28:(i===2?.39:-.62):swing;
+      limb.rotation.z=push>0&&i<2?(i===0?-.36:.36)*thrust:0;
+
+    });
+    }
+    // Pitch the whole rig around its centre of mass. The camera and
+    // collision root remain upright. Complete both turns before touchdown.
+    a.rig.position.set(0,0,0);
+    if(f.flip && air>0 && f.alive){
+      const phase=T.MathUtils.clamp((30-airFrame)/28,0,1);
+      const angle=4*Math.PI*(phase-Math.sin(phase*2*Math.PI)*.066);
+      const pivot=28, tuck=Math.sin(Math.PI*phase);
+      a.rig.rotation.x=angle;
+      a.rig.scale.set(1+.035*tuck,1-.14*tuck,1+.06*tuck);
+      a.rig.position.set(0,pivot*(1-a.rig.scale.y*Math.cos(angle)),-pivot*a.rig.scale.y*Math.sin(angle));
+    }
+    a.bubble.visible=!!f.shield;
+    const pulse=f.pulse??0;
+    a.wave.visible=f.alive&&(pulse>0 || !!f.flash || Boolean(f.dash_flash) || Boolean(f.hit_flash));
+    if(a.wave.visible){
+      a.wave.position.set(a.root.position.x,floor+5,a.root.position.z);
+      const hit=f.hit_flash??0,dash=f.dash_flash??0;
+      const wave=a.wave.material as T.MeshBasicMaterial;
+      wave.color.setHex(pulse?0xffc94d:dash?0x39faff:0xff554d);
+      a.wave.scale.setScalar(pulse?78-pulse*5:dash?39-dash*2:33-hit*1.1);
+      wave.opacity=pulse?pulse*.082:dash?dash*.08:hit*.051;
+      if(f.flash){
+        wave.color.setHex(f.skill===2?0xffb31f:0x57ffff);
+        a.wave.scale.setScalar(f.skill===2?155-f.flash*10:28+f.flash*2);
+        wave.opacity=f.flash*.071;
+      }
+    }
+    const shadow=this.shadows.get(a.root.id);
+    if(shadow){
+      shadow.visible=f.alive && !f.drop_ticks;
+      shadow.position.set(a.root.position.x,floor+3.2,a.root.position.z);
+      shadow.scale.setScalar(1-jump*.006);
+    }
+  }
+
+  private dispose(){
+    const geometries=new Set<T.BufferGeometry>();
+    const materials=new Set<T.Material>();
+    this.scene.traverse(o=>{
+      if(o instanceof T.Mesh||o instanceof T.LineSegments||o instanceof T.Points){
+        geometries.add(o.geometry);
+        for(const m of Array.isArray(o.material)?o.material:[o.material]) materials.add(m);
+      }
+    });
+    for(const part of this.art.characters.flatMap(model=>parts(model.scene))){
+      geometries.add(part.mesh.geometry);
+      for(const material of Array.isArray(part.mesh.material)?part.mesh.material:[part.mesh.material]) materials.add(material);
+    }
+    for(const batch of this.tileBatches) for(const {mesh} of batch) mesh.dispose();
+    materials.add(this.shadowMaterial);
+    geometries.add(this.shadowShape);
+    geometries.add(this.waveShape);
+    for(const mixer of this.decorMixers){
+      mixer.stopAllAction();
+      mixer.uncacheRoot(mixer.getRoot());
+    }
+    releaseAssets();
+    geometries.forEach(g=>g.dispose());
+    materials.forEach(m=>m.dispose());
+    this.key.shadow.dispose();
+    this.emberTexture.dispose();
+    this.skyMap.dispose();
+    this.hall.dispose();
+    if(this.scene.background instanceof T.Texture) this.scene.background.dispose();
+    this.chase.dispose();
+    this.orbit.dispose();
+    this.renderer.dispose();
+  }
+}
+
+function RenderSettings() {
+  const [selected,setSelected]=useState(quality);
+  const [camera,setCamera]=useState(cameraMode);
+  const [phones,setPhones]=useState(headsetEnabled);
+  const matchCamera=document.getElementById("match-camera");
+  const cameraSelect=()=> <label>Камера <select value={camera} onChange={event=>{
+    cameraMode=event.target.value as CameraMode;
+    event.currentTarget.blur();
+    setCamera(cameraMode);
+    try { localStorage.setItem("last-one-camera-v2",cameraMode); } catch { /* optional preference */ }
+  }}><option value="chase">За спиной</option><option value="auto">Авто</option><option value="wide">Обзор</option><option value="free">Вокруг бойца</option></select></label>;
+  return <div className="render-settings">
+    <label>Графика <select value={selected} onChange={event=>{
+      const next=event.target.value as Quality;
+      quality=next;
+      setSelected(next);
+      try { localStorage.setItem("last-one-quality",next); } catch { /* optional preference */ }
+    }}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+    {cameraSelect()}
+    <label>Наушники Худи<input type="checkbox" checked={phones} onChange={e=>{
+      const show=e.currentTarget.checked;
+      setPhones(show);
+      try{localStorage.setItem("last-one-headset",show?"on":"off");}catch{/* optional */}
+      window.dispatchEvent(new CustomEvent("hoodie-headset",{detail:show}));
+    }}/></label>
+    {matchCamera && createPortal(cameraSelect(),matchCamera)}
+    <output id="render-meter" aria-label="Частота кадров и вызовы рендера"/>
+  </div>;
+}
+
+declare global {
+  interface Window { createArena3D:(canvas:HTMLCanvasElement)=>Arena3D|null }
+}
+const settings=document.getElementById("render-settings");
+if(settings) createRoot(settings).render(<RenderSettings/>);
+
+async function start(){
+  const lobby=document.querySelector<HTMLButtonElement>("#lobby button[type=submit]");
+  const status=document.getElementById("status");
+  const canvas=document.querySelector<HTMLCanvasElement>("#arena");
+  if(lobby) lobby.disabled=true;
+  if(status) status.textContent="Загружаем 3D-модели LAVA HEX…";
+  try {
+    if(!canvas) throw new Error("Игровая сцена недоступна.");
+    const art=await loadArena(preparePrototype);
+    const arena=new Arena3D(canvas,art);
+    window.createArena3D=()=>arena;
+    const runtime=document.createElement("script");
+    runtime.src="game.js?v=friends-1";
+    runtime.addEventListener("load",()=>{
+      if(lobby) lobby.disabled=false;
+      if(status) status.textContent="";
+    });
+    runtime.addEventListener("error",()=>{
+      if(status) status.textContent="Не удалось запустить клиент. Обнови страницу.";
+    });
+    document.body.append(runtime);
+  } catch(error) {
+    console.error(error);
+    if(status) status.textContent=(error instanceof Error?error.message:"Ошибка 3D-сцены.")+" Обнови страницу.";
+  }
+}
+void start();
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

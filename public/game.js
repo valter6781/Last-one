@@ -1,0 +1,499 @@
+"use strict";
+
+const byId = id => document.getElementById(id);
+const canvas = byId("arena");
+const arena3D = window.createArena3D?.(canvas);
+
+const status = byId("status");
+const capacity = byId("capacity");
+const skill=byId("skill");
+const push = byId("push");
+const jump = byId("jump");
+const dash = byId("dash");
+const countdown = byId("countdown");
+const matchStatus = byId("match-status");
+let roomTiles = [], baseTimes = [], gates=[],finish=-1764;
+const mode=byId("mode");
+let leaving = false;
+byId("leave-match").addEventListener("click",()=>{
+  leaving=true;
+  socket?.close();
+});
+byId("match-invite").addEventListener("click",e=>shareInvite(e.currentTarget));
+const roundHud = byId("round-hud");
+const aliveHud = byId("alive");
+const clockHud = byId("round-clock");
+const dangerHud = byId("tile-danger");
+const skinPicker = byId("skin-picker");
+const openSkins = byId("choose-skin");
+byId("settings").addEventListener("click",()=>byId("options").showModal());
+byId("avatar").addEventListener("click",()=>skinPicker.showModal());
+openSkins.addEventListener("click", () => skinPicker.showModal());
+const stick = byId("stick");
+const knob = byId("knob");
+const nickname=byId("nickname"), country=byId("country");
+const flags={XX:"Без флага",UA:"Украина",PL:"Польша",JP:"Япония",DE:"Германия",FR:"Франция",IT:"Италия",NL:"Нидерланды",CA:"Канада",US:"США",GB:"Великобритания",BR:"Бразилия",ES:"Испания"};
+for(const [key,name] of Object.entries(flags))country.add(new Option(name,key));
+const defaultNick="Игрок"+Math.floor(1000+Math.random()*9000);
+nickname.value=localStorage.getItem("last-one-nick")||defaultNick;
+country.value=localStorage.getItem("last-one-country")||"XX";
+function profile(){
+  const name=nickname.value.replace(/[^\p{L}\p{N}_-]/gu,"").slice(0,12)||defaultNick;
+  const flag=country.value||"XX";
+  byId("my-flag").className="flag "+flag;
+  localStorage.setItem("last-one-nick",name);
+  localStorage.setItem("last-one-country",flag);
+  return {name,flag};
+}
+let identity=profile();
+nickname.addEventListener("input",()=>{identity=profile()});
+nickname.addEventListener("change",()=>{nickname.value=identity.name;});
+country.addEventListener("change",()=>{identity=profile();country.blur();});
+const params = new URLSearchParams(location.search);
+mode.value=params.get("mode")==="race"?"race":"survive";
+function selectMode(){
+  const race=mode.value==="race";
+  byId("map-title").textContent=race?"Полоса препятствий":"Три этажа";
+  document.querySelector(".mode").classList.toggle("race",race);
+}
+mode.addEventListener("change",selectMode);
+selectMode();
+const initialRoom = /^[a-zA-Z0-9-]{1,24}$/.test(params.get("room") || "") ?
+  params.get("room") : Array.from(crypto.getRandomValues(new Uint8Array(8)), n => n.toString(16).padStart(2, "0")).join("");
+if (["4", "8", "20"].includes(params.get("size"))) capacity.value = params.get("size");
+let room = initialRoom;
+const isFriends = () => room.startsWith("f-");
+const randomCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), n => n.toString(16).padStart(2, "0")).join("");
+const coarse = matchMedia("(pointer:coarse)").matches;
+
+let socket;
+let you;
+let latest;
+let previous;
+let receivedAt = 0;
+let skillCount=0;
+let startCount=0;
+let pushCount = 0;
+let jumpCount = 0;
+let dashCount = 0;
+let pointer = null;
+let touchX = 0;
+let touchY = 0;
+const keys = new Set();
+const controls = new Set(["KeyX","KeyA", "KeyD", "KeyW", "KeyS", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space", "KeyE", "ShiftLeft", "ShiftRight"]);
+
+// Screen-relative input, radial dead zone and immediate action delivery.
+function movement() {
+  const x = Number(keys.has("KeyD") || keys.has("ArrowRight")) - Number(keys.has("KeyA") || keys.has("ArrowLeft"));
+  const y = Number(keys.has("KeyS") || keys.has("ArrowDown")) - Number(keys.has("KeyW") || keys.has("ArrowUp"));
+  let dx = x || y ? x : touchX, dy = x || y ? y : touchY;
+  const length = Math.max(1, Math.hypot(dx,dy));
+  dx /= length; dy /= length;
+  if (arena3D?.chase?.active) return arena3D.chase.move(dx,dy,!x && !y);
+  // Three.js camera local right vector, projected onto the arena plane.
+  const m = arena3D?.camera?.matrixWorld?.elements;
+  if (m) {
+    const n = Math.hypot(m[0],m[2]);
+    if (n > 0.001) { const rx=m[0]/n, rz=m[2]/n; return [dx*rx-dy*rz,dx*rz+dy*rx]; }
+  }
+  return [dx,dy];
+}
+function sendInput() {
+  if (socket?.readyState !== WebSocket.OPEN || socket.bufferedAmount > 1024) return;
+  const [x,y] = movement();
+  socket.send(JSON.stringify({x,y,skill:skillCount,push:pushCount,jump:jumpCount,dash:dashCount,start:startCount}));
+}
+const prefsKey="last-one-touch-v2";
+const zone=byId("pad-zone");
+// On phones the left half moves (joystick appears under the thumb), the right half turns the camera.
+const defaults={mode:coarse?"float":"fixed",right:false,size:100,fade:5,speed:100};
+let prefs={...defaults};
+try{Object.assign(prefs,JSON.parse(localStorage.getItem(prefsKey)));}catch{}
+let origin=null;
+function configureTouch(){
+  resetControls();
+  for(const k of Object.keys(defaults)){
+    const field=byId("pad-"+k);
+    if(k==="right")field.checked=prefs[k];
+    else field.value=prefs[k];
+    if(field.type==="range"){
+      prefs[k]=Number(field.value);
+      field.parentElement.querySelector("output").textContent=field.value+"%";
+    }
+  }
+  document.body.dataset.pad=prefs.mode;
+  document.body.classList.toggle("right-hand",prefs.right);
+  document.body.style.setProperty("--pad-size",prefs.size/100);
+  document.body.style.setProperty("--pad-alpha",1-prefs.fade/100);
+  if(arena3D?.chase)arena3D.chase.touchSpeed=prefs.speed/100;
+  byId("pad-help").textContent=({fixed:"Веди джойстик от центра.",float:"Коснись нижней части экрана со стороны движения и веди палец.",arrows:"Удерживай стрелку. Между стрелками можно двигаться по диагонали."})[prefs.mode]+" На другой стороне веди пальцем для поворота камеры за спиной.";
+  localStorage.setItem(prefsKey,JSON.stringify(prefs));
+}
+for(const k of Object.keys(defaults)){
+  byId("pad-"+k).oninput=e=>{
+    prefs[k]=k==="right"?e.target.checked:e.target.value;
+    configureTouch();
+  };
+}
+byId("pad-reset").onclick=()=>{prefs={...defaults};configureTouch();};
+byId("match-settings").onclick=()=>{resetControls();byId("options").showModal();byId("touch-panel").scrollIntoView({block:"nearest"});};
+function updateTouch(event) {
+  const rect=stick.getBoundingClientRect();
+  const radius=Math.max(1,(rect.width-knob.offsetWidth)/2);
+  const x=event.clientX-(origin?.x??(rect.left+rect.width/2));
+  const y=event.clientY-(origin?.y??(rect.top+rect.height/2));
+  const length=Math.hypot(x,y);
+  if(prefs.mode==="arrows"){
+    const angle=Math.round(Math.atan2(y,x)*4/Math.PI)*Math.PI/4;
+    const active=length>radius*.18;
+    touchX=active?Math.round(Math.cos(angle)):0;
+    touchY=active?Math.round(Math.sin(angle)):0;
+    [...byId("arrows").children].forEach((n,i)=>n.classList.toggle("lit",[-touchY,-touchX,touchX,touchY][i]>0));
+  }else{
+    const strength=Math.max(0,(Math.min(1,length/radius)-.12)/.88);
+    touchX=length?x/length*strength:0;
+    touchY=length?y/length*strength:0;
+    knob.style.transform="translate("+touchX*radius+"px,"+touchY*radius+"px)";
+  }
+  sendInput();
+}
+function releaseStick(event){
+  if(event && event.pointerId!==pointer)return;
+  const old=pointer;pointer=null;origin=null;
+  touchX=touchY=0;knob.style.transform="";stick.style.transform="";
+  byId("arrows").querySelectorAll(".lit").forEach(n=>n.classList.remove("lit"));
+  for(const el of [stick,zone])if(old!==null && el.hasPointerCapture(old))el.releasePointerCapture(old);
+  sendInput();
+}
+const queued=new Map();
+function resetControls(){queued.clear();keys.clear();releaseStick();}
+for(const el of [stick,zone]){
+  el.addEventListener("pointerdown",event=>{
+    if(pointer!==null || event.button!==0)return;
+    event.preventDefault();pointer=event.pointerId;
+    el.setPointerCapture(pointer);
+    if(prefs.mode==="float"){
+      const r=stick.getBoundingClientRect();
+      origin={x:event.clientX,y:event.clientY};
+      stick.style.transform="translate("+(origin.x-r.left-r.width/2)+"px,"+(origin.y-r.top-r.height/2)+"px)";
+    }
+    updateTouch(event);
+  });
+  el.addEventListener("pointermove",event=>{if(event.pointerId===pointer)updateTouch(event);});
+  for(const name of ["pointerup","pointercancel","lostpointercapture"])el.addEventListener(name,releaseStick);
+}
+window.addEventListener("resize",resetControls);
+configureTouch();
+function ability(button) {
+  if(socket?.readyState !== WebSocket.OPEN || !latest || latest.over || latest.starts_in) return;
+  if(button.disabled){
+    if(button===skill)return;
+    const me=latest.fighters.find(f=>f.id===you);
+    const ticks=button===jump?me?.air:button===push?me?.cooldown:me?.dash_cooldown;
+    if(button!==jump && me?.alive && ticks>0 && ticks<=4) queued.set(button,performance.now()+160);
+    return;
+  }
+  if (button === skill) skillCount++;
+  if (button === push) pushCount++;
+  if (button === jump) jumpCount++;
+  if (button === dash) dashCount++;
+  sendInput();
+}
+for (const button of [push,jump,dash,skill]) {
+  button.addEventListener("pointerdown",event=>{ if(event.button!==0)return; event.preventDefault(); ability(button); });
+  button.addEventListener("click",event=>{ if(event.detail===0) ability(button); });
+}
+window.addEventListener("keydown", event => {
+  if (byId("options").open || !controls.has(event.code) || event.target.closest?.("select, input, textarea, [contenteditable=true]") || !document.body.classList.contains("in-match")) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  if (event.code === "Space") ability(jump);
+  else if (event.code === "KeyX") ability(skill);
+  else if (event.code === "KeyE") ability(push);
+  else if (event.code.startsWith("Shift")) ability(dash);
+  else { keys.add(event.code); sendInput(); }
+});
+window.addEventListener("keyup", event => { if(keys.delete(event.code)) sendInput(); });
+window.addEventListener("blur",resetControls);
+window.addEventListener("pagehide",resetControls);
+document.addEventListener("visibilitychange",()=>{if(document.hidden) resetControls();});
+setInterval(sendInput,1000/30);
+
+function inviteUrl(){
+  const url = new URL(location.href);
+  url.search = new URLSearchParams({room, size: capacity.value,mode:mode.value});
+  return url.href;
+}
+async function shareInvite(button){
+  const href=inviteUrl();
+  if(navigator.share && coarse){
+    try{await navigator.share({title:"LAST ONE",text:"Заходи ко мне в LAST ONE!",url:href});return;}
+    catch(e){if(e?.name==="AbortError")return;}
+  }
+  try{
+    await navigator.clipboard.writeText(href);
+    const old=button.textContent;button.textContent="Ссылка скопирована";
+    setTimeout(()=>button.textContent=old,1800);
+  }catch{window.prompt("Ссылка для друзей",href);}
+}
+byId("friends-share").addEventListener("click",e=>shareInvite(e.currentTarget));
+byId("friends-start").addEventListener("click",()=>{startCount++;sendInput();});
+// "Друзья" in the menu opens a private room right away; the host presses Start when everyone is in.
+byId("invite").addEventListener("click", () => {
+  if(socket && socket.readyState < WebSocket.CLOSING) return;
+  if(!isFriends()) room="f-"+randomCode();
+  byId("lobby").requestSubmit();
+});
+byId("lobby").addEventListener("submit", event => {
+  event.preventDefault();
+  if (socket && socket.readyState < WebSocket.CLOSING) return;
+  document.activeElement?.blur();
+  goLandscape();
+  resetControls();
+  latest = previous = undefined;
+
+  you = undefined;
+  skillCount = pushCount = jumpCount = dashCount = startCount = 0;
+  roomTiles = [];
+  leaving = false;
+  byId("alive").textContent = "";
+  status.textContent = "Подключение…";
+  mode.disabled=capacity.disabled = true;
+  openSkins.disabled = true;
+  byId("lobby").querySelector("button[type=submit]").disabled = true;
+  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const profileData=new URLSearchParams({...profile(),skin:String(skin),guest:localStorage.getItem("last-one-player")||""});
+  socket = new WebSocket(`${protocol}//${location.host}/ws/${capacity.value}/${mode.value==="race"?"run-"+room.slice(0,20):room}?${profileData}`);
+  let serverError = "";
+  socket.addEventListener("message", event => {
+    const data = JSON.parse(event.data);
+    if (data.error) {
+      serverError = data.error;
+      status.textContent = serverError;
+    } else if (data.you !== undefined) {
+      you = data.you;
+    } else if (data.tiles && !data.fighters) {
+      roomTiles = data.tiles;gates=data.gates||[];finish=data.finish??-1764;
+      baseTimes = roomTiles.map(t=>t.falls_at);
+    } else if (data.fighters) {
+      // Rebuild every deadline from the map each frame: floor 0 is fixed, lower floors count
+      // from the moment someone reached them, and armed tiles come from "breaking".
+      // Nothing carries over from a previous round.
+      for(const [i,t] of roomTiles.entries()){
+        const layer=t.layer||0, begun=data.floors?.[layer];
+        t.falls_at = !layer ? baseTimes[i] : begun==null ? Infinity : begun+(t.rel||0);
+      }
+      for(const [i,deadline] of data.breaking||[]) if(roomTiles[i])roomTiles[i].falls_at=deadline;
+      data.tiles ??= roomTiles;
+      document.body.classList.add("in-match");
+      previous = latest && data.tick >= latest.tick ? latest : null;
+      latest = data;
+      receivedAt = performance.now();
+      const player = data.fighters.find(fighter => fighter.id === you);
+      updateRoundHud(data,player);
+      if (player) showFighter(player.skin ?? skin);
+      const waiting = data.starts_in > 0;
+      updateFriends(data);
+      const finished=Boolean(player?.place);
+      document.body.classList.toggle("finished",finished);
+      skill.hidden=!player?.skill;
+      skill.disabled=!player?.skill || waiting || finished || !player?.alive || data.over || player.recharge>0 || player.drop_ticks>0;
+      if(!skill.hidden){
+        const title=["","Щит","Волна","Телепорт"][player.skill]+(player.recharge?" "+Math.ceil(player.recharge/30)+" с":"");
+        if(skill.textContent!==title)skill.textContent=title;
+      }
+      const humans = data.fighters.filter(fighter => !fighter.bot).length;
+      const seconds = Math.ceil(data.starts_in / 30);
+      if ((data.over || finished || !player?.alive) && (keys.size || pointer !== null)) resetControls();
+      countdown.hidden = !waiting || Boolean(data.lobby);
+      if (waiting && countdown.textContent !== String(seconds)) countdown.textContent = seconds;
+      const message = data.lobby
+        ? (data.host===you ? `Друзей в комнате: ${humans}. Жми «Старт», когда все зайдут.` : `В комнате: ${humans}. Ждём, когда хост нажмёт «Старт».`)
+        : waiting
+        ? `Ожидание старта · Игроки: ${humans} · Боты: ${data.fighters.length - humans}`
+        : finished ? "Финиш! Место "+player.place+" из "+data.capacity+(data.over?"":" · До конца "+Math.ceil((data.finish_at-data.tick)/30)+" с")
+        : data.race && data.over ? "Забег окончен"
+        : data.over
+        ? (data.winner === you ? "Ты последний! Победа." : data.winner == null ? "Ничья." : "Матч завершён.")
+        : player?.alive ? "Уходи с треснувших плиток. Выталкивай соперников в лаву." : "Следующий раунд начнётся автоматически.";
+      if (status.textContent !== message) status.textContent = message;
+      matchStatus.hidden = !waiting && !finished && !data.over && Boolean(player?.alive);
+      if (!matchStatus.hidden && matchStatus.textContent !== message) matchStatus.textContent = message;
+      jump.disabled = waiting || finished || data.over || !player?.alive || Boolean(player.flip || player.drop_ticks);
+      const extra=Boolean(player?.air && !player.flip && player.alive && !data.over);
+      jump.classList.toggle("extra",extra);
+      const jumpLabel=extra?"Сальто ×2":player?.flip?"В полёте":"Прыжок";
+      if(jump.textContent!==jumpLabel)jump.textContent=jumpLabel;
+      push.disabled = waiting || finished || data.over || !player?.alive || player.cooldown > 0;
+      dash.disabled = waiting || finished || data.over || !player?.alive || player.dash_cooldown > 0;
+      for(const [button,deadline] of queued){
+        if(performance.now()>deadline || waiting || !player?.alive || data.over) queued.delete(button);
+        else if(!button.disabled) {queued.delete(button); ability(button);}
+      }
+      for (const [button, label, ticks] of [[push, "Толчок", player?.cooldown], [dash, "Рывок", player?.dash_cooldown]]) {
+        const title = ticks > 0 && !waiting && !data.over && player?.alive ? `${label} · ${Math.ceil(ticks / 30)} с` : label;
+        if (button.textContent !== title) button.textContent = title;
+      }
+    }
+  });
+  socket.addEventListener("close", () => {
+    resetControls();
+    document.body.classList.remove("in-match","finished");
+    matchStatus.hidden = true;
+    status.textContent = leaving ? "" : serverError || "Связь потеряна. Нажми «Играть», чтобы вернуться.";
+    latest = previous = you = undefined;
+    mode.disabled=capacity.disabled = false;
+    window.dispatchEvent(new Event("lobby-return"));
+    openSkins.disabled = false;
+    byId("lobby").querySelector("button[type=submit]").disabled = false;
+    countdown.hidden = true;
+    roundHud.hidden = true;
+    byId("friends-panel").hidden = true;
+    if(isFriends() && leaving) room=randomCode();
+    showFighter(skin);
+    push.disabled = jump.disabled = dash.disabled = true;
+  });
+});
+
+
+function updateFriends(data){
+  const panel=byId("friends-panel");
+  panel.hidden=!data.lobby;
+  if(!data.lobby)return;
+  const host=data.host===you;
+  const list=byId("friends-list");
+  const names=data.fighters.filter(f=>!f.bot).map(f=>(f.id===data.host?"👑 ":"")+f.name+(f.id===you?" (ты)":""));
+  const text=names.join("\n");
+  if(list.dataset.text!==text){
+    list.dataset.text=text;
+    list.replaceChildren(...names.map(n=>{const li=document.createElement("li");li.textContent=n;return li;}));
+  }
+  const start=byId("friends-start");
+  start.hidden=!host;
+  byId("friends-wait").hidden=host;
+  byId("friends-title").textContent=(mode.value==="race"?"Забег":"Три этажа")+" · до "+data.capacity+" игроков";
+}
+// Phones: go full screen and lock landscape on the Play tap (Android). iOS ignores the lock,
+// so a hint asks to rotate the phone.
+function goLandscape(){
+  if(!coarse)return;
+  const el=document.documentElement;
+  const lock=()=>screen.orientation?.lock?.("landscape").catch(()=>{});
+  if(!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen({navigationUI:"hide"}).then(lock,()=>{});
+  else lock();
+}
+byId("rotate-go").addEventListener("click",goLandscape);
+byId("rotate-skip").addEventListener("click",()=>document.body.classList.add("portrait-ok"));
+function updateRoundHud(frame,player) {
+  roundHud.hidden = false;
+  const stage=byId("stage-label");
+  const tracked=player?.alive?player:frame.fighters.find(f=>f.alive)??player;
+  const label=frame.race ? "Финиш "+Math.max(0,Math.ceil(((tracked?.y??0)-finish)/10))+" м"
+    : ["1/3 · Кристалл","2/3 · Лёд","3/3 · Магма"][tracked?.layer??0];
+  if(stage.textContent!==label)stage.textContent=label;
+  const alive = frame.race ? "Финиш "+frame.fighters.filter(f=>f.place).length+" / "+frame.capacity : `В игре ${frame.fighters.filter(fighter=>fighter.alive).length} / ${frame.capacity}`;
+  if(aliveHud.textContent !== alive) aliveHud.textContent = alive;
+  const seconds = frame.race?Math.max(0,Math.ceil((frame.finish_at-frame.tick)/30)):Math.floor(frame.tick / 30);
+  const clock = `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,"0")}`;
+  if(clockHud.textContent !== clock) clockHud.textContent = clock;
+  dangerHud.hidden = frame.race || !player?.alive || player.air>0 || player.drop_ticks>0 || frame.over || frame.starts_in > 0 ||
+    !frame.tiles?.some(tile=>{
+      const dx=Math.abs(tile.x-player.x), dy=Math.abs(tile.y-player.y);
+      const remaining=tile.falls_at-frame.tick;
+      return tile.layer===player.layer && remaining>0 && remaining<=45 && dx<36.4 && dy+dx/Math.sqrt(3)<=42;
+    });
+}
+const portraits = arena3D.portraits();
+const savedSkin = localStorage.getItem("last-one-skin");
+let skin = Math.max(0, portraits.findIndex(item => item.id === savedSkin));
+const selector = byId("skins");
+let portraitSkin = -1;
+function showFighter(index) {
+  if (index === portraitSkin) return;
+  const portrait = portraits[index] || portraits[0];
+  const icon = byId("fighter-icon");
+  const context = icon.getContext("2d");
+  context.clearRect(0,0,icon.width,icon.height);
+  context.drawImage(portrait.canvas,0,0,icon.width,icon.height);
+  byId("fighter-name").textContent = portrait.label;
+  document.querySelector(".studio-link").href="/visual-lab/?fighter="+portrait.id+"&v=islands-12";
+  byId("fighter-card").hidden = false;
+  const avatar=byId("avatar");
+  const pen=avatar.getContext("2d");
+  pen.clearRect(0,0,100,100);
+  pen.drawImage(portrait.canvas,37,10,142,142,0,0,100,100);
+  byId("champion").textContent=portrait.label;
+  byId("steps").replaceChildren(...portraits.map((_,i)=>{
+    const dot=document.createElement("i");
+    if(i===index)dot.className="current";
+    return dot;
+  }));
+  portraitSkin = index;
+}
+for (const [index, item] of portraits.entries()) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.append(item.canvas, item.label);
+  button.setAttribute("aria-pressed",String(skin === index));
+  button.addEventListener("click",()=>{
+    skin = index;
+    localStorage.setItem("last-one-skin",item.id);
+    showFighter(skin);
+    [...selector.children].forEach((entry,i)=>entry.setAttribute("aria-pressed",String(i===skin)));
+    skinPicker.close();
+  });
+  selector.append(button);
+}
+showFighter(skin);
+window.addEventListener("hoodie-headset",event=>{
+  const updated=arena3D.setHeadset(event.detail);
+  const index=portraits.findIndex(p=>p.id==="hoodie");
+  if(!updated || index<0)return;
+  const ctx=portraits[index].canvas.getContext("2d");
+  ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+  ctx.drawImage(updated.canvas,0,0);
+  if(index===skin){portraitSkin=-1;showFighter(skin);}
+});
+
+for(const [id,delta] of [["prev",-1],["next",1]]){
+  byId(id).addEventListener("click",()=>{
+    selector.children[(skin+delta+portraits.length)%portraits.length].click();
+  });
+}
+window.addEventListener("keydown",event=>{
+  if(latest || document.querySelector("dialog[open]") || event.target.closest?.("select,input"))return;
+  if(event.code==="ArrowLeft"||event.code==="ArrowRight"){
+    event.preventDefault();
+    byId(event.code==="ArrowLeft"?"prev":"next").click();
+  }
+});
+let lastDraw=0;
+function draw(now) {
+  if(document.hidden || (!latest && (skinPicker.open || now-lastDraw<16))){
+    requestAnimationFrame(draw);return;
+  }
+  lastDraw=now;
+  if (arena3D) {
+    if(!latest){
+      arena3D.showHero(skin,now);
+      requestAnimationFrame(draw);
+      return;
+    }
+    arena3D.draw({
+      tiles: latest.tiles,gates,finish,race:latest.race,capacity:latest.capacity,
+      fighters: latest.fighters,
+      tick: latest.tick,
+      winner: latest.winner,
+      over: latest.over,
+      previous,
+      you,
+      alpha: Math.max(0, Math.min(1, (now - receivedAt) / (1000 / 30))),
+      now
+    });
+    requestAnimationFrame(draw);
+    return;
+  }
+}
+requestAnimationFrame(draw);
+// Someone opened a friends link: join that room straight away.
+if(isFriends()) setTimeout(()=>byId("lobby").requestSubmit(),0);

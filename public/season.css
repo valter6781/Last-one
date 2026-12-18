@@ -1,0 +1,155 @@
+#lobby .progress{right:var(--gap);left:auto}
+#lobby .progress button{position:relative}
+.progress button.available:after,.season-tabs button.available:after{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:#ff404f;box-shadow:0 0 0 2px white,0 0 10px red}
+.progress button.available:after{position:absolute;right:-2px;top:-2px}
+#lobby #purse{position:absolute;right:var(--gap);top:calc(clamp(14px,3vh,32px) + 61px);background:#191049e6;border:1px solid #b48bffad;font-size:13px;color:#ffe691;border-radius:13px;min-height:0;height:32px;padding:4px 12px;pointer-events:auto}
+#lobby .mode{pointer-events:auto}
+#lobby .mode #mode{font:900 clamp(15px,1.4vw,21px) "Segoe UI",sans-serif;color:white;background:#271b5d;width:100%;max-width:12em}
+#lobby .mode select option{background:#231654;color:#fff}
+.mode.race img{filter:hue-rotate(195deg) saturate(1.25)}
+#lobby .mode.race{border-color:#8cfcf6}
+#season,#options{padding:20px;width:min(92vw,490px);max-height:90dvh;overflow:auto;color:white;scrollbar-width:thin;scrollbar-color:#856ee7 #191043;overscroll-behavior:contain}
+#season{border-radius:23px;background:radial-gradient(ellipse at top,#5634af,#151039 74%);box-shadow:0 18px 60px #07031abe;border:1.5px solid #beaaff}
+#season::backdrop{background:#0b062eaa;backdrop-filter:blur(7px)}
+#season .skin-heading,#options .skin-heading{margin:0 0 14px;display:flex;align-items:center;justify-content:space-between}
+#season h2,#options h2{font:900 clamp(18px,4vw,24px) "Segoe UI",sans-serif;margin:0}
+.season-tabs{display:flex;gap:5px}
+.season-tabs button,#pad-reset{font-weight:800;min-height:34px;flex:1;border:1px solid #aa92dc69;background:#231750;color:#e7e5ff;border-radius:10px;padding:6px;font-size:13px}
+.season-tabs .on,#season .reward:not(:disabled){background:linear-gradient(#ffe97f,#ffa21a);color:#39194b;border-color:#fff1a3;box-shadow:0 3px #9a4209}
+#season .summary{font-size:14px;color:#ece6ff;font-weight:700;margin:15px 0}
+.quest,.leader,.record,.level{background:#15103ebd;border:1px solid #ba98fe4f;display:flex;align-items:center;gap:10px;margin-bottom:7px;padding:10px;border-radius:14px;font-size:14px;font-weight:700}
+.caption,.nick{flex:1;min-width:0;overflow-wrap:anywhere}
+#season progress{display:block;width:100%;height:10px;margin-top:6px;accent-color:#4fe5fa}
+#season .stat{white-space:nowrap;color:#b1eeff}
+#season .reward{font-weight:900;border:1px solid #f3c356;height:32px;min-height:32px;width:86px;font-size:13px;border-radius:10px;padding:4px}
+#season .reward:disabled{background:#51438e77;color:#b5b1d1;border:1px solid #ac98ee70}
+.rewards{margin-top:12px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.level{flex-direction:column;padding:10px 2px;font-size:12px;gap:6px;margin:0}
+#season .level .reward{width:94%;max-width:98px;font-size:12px}
+#season .gold{color:#ffd44b;font-size:16px}
+.leader.self,.level.reached{border-color:#f8b542;background:#452065}
+#options .render-settings{gap:8px}
+#touch-panel{border-top:1px solid #c9bbff55;margin-top:14px}
+#touch-panel h3{margin:14px 0;font-size:17px}
+#touch-panel label{display:flex;align-items:center;font-size:14px;gap:6px;min-height:36px;margin:3px 0;color:#eee}
+#touch-panel output{margin-left:auto;color:#ffc64b;font-size:13px}
+#touch-panel input[type=range]{width:35%;accent-color:#ffbb27;min-width:76px}
+#pad-preview{background:linear-gradient(135deg,#16123b,#31255e);border:1px solid #9b76ff88;display:flex;justify-content:space-between;align-items:center;padding:6px 20px;border-radius:13px;margin-top:6px}
+#pad-preview i,#pad-preview b{font-style:normal;line-height:1;opacity:var(--pad-alpha);transform:scale(var(--pad-size))}
+#pad-preview i{font-size:24px;padding:7px;border:1px solid #ccc7ff;border-radius:50%;color:#b2d4ff}
+#pad-preview b{color:#ec93ff;font-size:19px}
+[data-pad=arrows] #pad-preview i{border-radius:9px}
+[data-pad=float] #pad-preview i{border-style:dashed;transform:translateX(24px) scale(var(--pad-size))}
+#pad-help{font-size:13px;line-height:1.35;color:#cdc7ee;margin:8px 0}
+#pad-reset{width:100%;margin-top:10px}
+.in-match .match-top-actions #match-settings{font-size:19px;line-height:1;color:white}
+.in-match .match-controls{--button:clamp(48px,calc(min(16vw,14dvh,74px) * var(--pad-size)),19.5vw)}
+.in-match .match-controls .actions{grid-template-columns:repeat(2,var(--button));opacity:var(--pad-alpha);gap:7px}
+.in-match .match-controls .actions button{width:var(--button);height:var(--button);min-height:0!important;min-width:0;touch-action:none;padding:2px!important;font-size:clamp(9px,calc(var(--button)*.163),13px)}
+.in-match .actions button:before{max-height:42%;max-width:50%}
+.in-match .match-controls #stick{width:min(35vw,calc(var(--button)*1.62));height:auto;aspect-ratio:1;opacity:var(--pad-alpha);position:relative}
+.in-match #stick #knob{width:40%;height:40%}
+#pad-zone,#arrows{display:none}
+.in-match[data-pad=float] #pad-zone{display:block;position:fixed;inset:34% 51% 0 0;touch-action:none;pointer-events:auto}
+.in-match[data-pad=float].right-hand #pad-zone{inset:34% 0 0 51%}
+.in-match[data-pad=float] #stick{border-style:dashed}
+.right-hand .match-controls,.right-hand #pad-preview{flex-direction:row-reverse}
+.in-match[data-pad=arrows] #stick{border:0;background:none;box-shadow:none;width:min(37vw,calc(var(--button)*2))}
+[data-pad=arrows] #knob{display:none}
+[data-pad=arrows] #arrows{position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);pointer-events:none}
+#arrows i{background:#25195bde;border:1px solid #dddfff;border-radius:28%;display:grid;place-items:center;font:900 19px/1 sans-serif;color:white}
+#arrows i.lit{background:#1cadff}
+#arrows i:nth-child(1){grid-area:1/2}
+#arrows i:nth-child(2){grid-area:2/1}
+#arrows i:nth-child(3){grid-area:2/3}
+#arrows i:nth-child(4){grid-area:3/2}
+#round-hud #stage-label{color:#95f8ff}
+@media(max-aspect-ratio:81/100){
+  #lobby .progress{top:calc(max(65px,8dvh) + 43px);left:50%;right:auto}
+  #lobby #purse{top:auto;bottom:14.4%;right:50%;transform:translateX(50%);height:22px;font-size:11px}
+  #lobby .mode #mode{font-size:14px}
+  #lobby .side{gap:6px}
+  #lobby .side button,#lobby .side .studio-link{padding:4px 7px;font-size:12px}
+  #lobby .mode span small{font-size:9px}
+}
+@media(max-height:540px) and (orientation:landscape){
+  #lobby #purse{top:14px;left:16%;right:auto}
+  #lobby .mode #mode{font-size:13px}
+}
+@media(max-width:540px){
+  #options,#season{padding:13px}
+  #touch-panel label{font-size:12px;flex-wrap:wrap}
+  #round-hud span,#round-clock{font-size:10px;padding:5px}
+  .in-match .match-top-actions{gap:3px}
+  .in-match .match-top-actions button{padding:4px;font-size:11px}
+  .quest,.leader{font-size:12px;padding:8px;gap:6px}
+  .rewards{gap:5px}
+  #season .reward{width:74px;font-size:12px}
+  #season .level .reward{font-size:10px}
+}
+@media(max-width:390px){
+  .in-match #match-invite{display:none}
+  .in-match #fighter-name{display:none}
+  #lobby .side button,#lobby .side .studio-link{font-size:11px}
+}
+
+
+#lobby #store{position:absolute;right:var(--gap);top:calc(44% + clamp(112px,19dvh,178px));color:#fff2ac;background:linear-gradient(#bc49de,#69239d);border:1.5px solid #efafff;box-shadow:var(--relief);padding:9px 13px;display:flex;justify-content:center;gap:7px}
+#lobby #store svg{width:22px}
+#season .shop-item{display:flex;gap:10px;align-items:center;padding:11px 9px;margin:6px 0;background:#19103fcc;border:1px solid #8458cb80;border-radius:13px;font-weight:800}
+.shop-item small{display:block;font-size:12px;font-weight:500;color:#ccc6f9;line-height:1.3;margin-top:4px}
+.shop-item .item-icon{color:#ffd659;font-size:26px;line-height:1;background:linear-gradient(#9d4cfd,#461d80);border:1px solid #ba96ff;border-radius:12px;width:40px;height:42px;text-align:center;display:grid;place-items:center}
+#season .pass-buy{margin:12px auto 6px;display:block;background:linear-gradient(#ffe56d,#ff9e13);color:#35154e;font-size:14px;font-weight:900;padding:8px;border:1px solid #ffd95c;border-radius:11px}
+.in-match .actions #skill{grid-column:1;grid-row:1;color:white;background:linear-gradient(#24d296,#11816d)}
+.in-match .actions #skill[hidden]{display:none}
+.in-match .actions #skill:before{content:"✦";line-height:1;font-size:20px}
+.in-match.finished .stage,.in-match.finished #arena{background:transparent}
+.in-match.finished main{background:#14104a url("art/hall.png") center center / max(100%,135dvh) 100% no-repeat}
+.in-match.finished .match-controls,.in-match.finished .match-hud,.in-match.finished #match-camera,.in-match.finished #camera-home,.in-match.finished #nameplates{display:none!important}
+.in-match.finished #match-status:not([hidden]){top:78%;width:max-content;padding:12px 18px;font-size:clamp(16px,2.4vw,25px);font-weight:900;color:#ffe376;border:2px solid #ffc647;border-radius:18px;background:linear-gradient(#512895,#26104e)}
+@media(max-aspect-ratio:81/100){
+  .in-match.finished main{background-position:center 27%;background-size:147dvh 89%}
+  #lobby #store{top:auto;bottom:14.5%;right:var(--gap);font-size:12px;height:29px;padding:4px 7px;gap:3px}
+  #lobby #store svg{width:16px}
+  #lobby #purse{left:var(--gap);right:auto;transform:none;bottom:14.5%;height:29px}
+}
+@media(max-height:540px) and (orientation:landscape){
+  #lobby #store{top:13px;left:36%;right:auto;height:33px;padding:4px 7px;font-size:12px}
+  #lobby #purse{font-size:11px;left:15%}
+}
+@media(max-width:490px){
+  .season-tabs button{font-size:clamp(10px,2.8vw,13px);padding:3px}
+  #season .shop-item{gap:6px;padding:9px 5px;font-size:14px}
+  .shop-item .item-icon{width:32px;height:35px;font-size:22px}
+}
+
+/* Friends room: shown while the room waits for the host. */
+#friends-panel{position:absolute;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);width:min(340px,88vw);max-height:84dvh;overflow:auto;padding:16px 18px;border-radius:18px;background:#1d1340f0;border:1px solid #b48bffa8;box-shadow:0 18px 60px #05021ab0;color:#fff;text-align:center}
+#friends-panel[hidden],#friends-panel [hidden]{display:none!important}
+#friends-panel h2{margin:0;font-size:20px}
+#friends-panel small{color:#c9b8ff}
+#friends-list{list-style:none;margin:10px 0;padding:0;display:grid;gap:5px;max-height:30dvh;overflow:auto}
+#friends-list li{background:#2c1f5c;border-radius:10px;padding:7px 10px;font-weight:800;font-size:14px}
+#friends-panel .hint,#friends-wait{font-size:13px;color:#d9cdff;margin:6px 0}
+#friends-panel button{display:block;width:100%;margin-top:8px;min-height:44px;border-radius:12px;font-weight:900;font-size:16px;border:1px solid #cbb6ff;background:#3b2a80;color:#fff}
+#friends-start{background:linear-gradient(#ffd75a,#ff9a17)!important;color:#3a1500!important;border-color:#ffe9a8!important;font-size:20px!important}
+@media (max-height:480px){#friends-panel{padding:10px 14px}#friends-list{max-height:22dvh}#friends-panel button{min-height:38px;margin-top:6px}}
+
+/* Phones held upright during a match: ask to rotate. */
+#rotate-hint{display:none}
+@media (orientation:portrait) and (pointer:coarse){
+  body.in-match:not(.portrait-ok) #rotate-hint{display:flex;position:fixed;inset:0;z-index:20;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;background:#130a2bf2;color:#fff;text-align:center}
+  #rotate-hint strong{font-size:22px}
+  #rotate-hint span{font-size:15px;color:#d8ccff}
+  #rotate-hint button{min-height:46px;min-width:220px;border-radius:14px;font-weight:900;font-size:16px;border:1px solid #ffe9a8;background:linear-gradient(#ffd75a,#ff9a17);color:#3a1500}
+  #rotate-hint button.ghost{background:none;color:#d8ccff;border-color:#8f78d6}
+  #rotate-hint .phone{width:54px;height:92px;border:4px solid #fff;border-radius:12px;animation:rotate-phone 2.2s ease-in-out infinite}
+}
+@keyframes rotate-phone{0%,25%{transform:rotate(0)}55%,100%{transform:rotate(-90deg)}}
+/* Landscape phones: two thumbs. Movement zone covers the left side, buttons sit bottom right. */
+@media (orientation:landscape) and (pointer:coarse) and (max-height:520px){
+  .in-match[data-pad=float] #pad-zone{inset:22% 50% 0 0}
+  .in-match[data-pad=float].right-hand #pad-zone{inset:22% 0 0 50%}
+  .in-match .match-controls small{display:none}
+  .in-match #match-status:not([hidden]){top:calc(max(6px,env(safe-area-inset-top)) + 48px);font-size:12px}
+}

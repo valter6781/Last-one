@@ -1,0 +1,222 @@
+use super::{Fighter,Match,Shared,AIR_TICKS,FLIP_TICKS};
+use axum::{Json,extract::State,http::{HeaderMap,StatusCode}};
+use serde::{Serialize,Deserialize};
+use serde_json::{json,Value};
+use std::{collections::HashMap,time::{SystemTime,UNIX_EPOCH},fs,path::PathBuf};
+use tokio::sync::watch;
+
+const PRICES:[u32;4]=[1000,300,450,500];
+const GOALS:[u32;5]=[1,5,3,3,1];
+const XP:[u32;5]=[60,45,40,40,75];
+const REWARDS:[u32;15]=[100,150,200,150,300,200,250,250,350,400,300,400,500,600,1000];
+
+fn day()->u64{SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()/86400}
+
+#[derive(Serialize,Deserialize,Clone,Default)]
+struct ResultRow{place:usize,size:usize,seconds:u32,points:u32,xp:u32,win:bool,skin:u8}
+
+#[derive(Serialize,Deserialize,Clone,Default)]
+#[serde(default)]
+struct Player{
+    premium:bool,owned:[bool;3],equipped:u8, milestones:[bool;2],played:u64,
+    name:String,flag:String,skin:u8,points:u32,wins:u32,rounds:u32,xp:u32,coins:u32,
+    date:u64,actions:[u32;5],daily:[bool;5],rewards:[bool;15],history:Vec<ResultRow>
+}
+impl Player{
+    fn reset_day(&mut self,today:u64){
+        if self.date!=today{self.date=today;self.actions=[0;5];self.daily=[false;5];}
+    }
+    fn claim(&mut self,kind:&str,i:usize)->bool{
+        match kind{
+            "goal" if i<2 && !self.milestones[i] && [self.wins>=5,self.played>=30*60*30][i]=>{
+                self.milestones[i]=true;self.coins+=250;
+            }
+            "buy" if i<PRICES.len() && self.coins>=PRICES[i]=>{
+                if i==0{
+                    if self.premium{return false;}
+                    self.premium=true;
+                }else{
+                    if self.owned[i-1]{return false;}
+                    self.owned[i-1]=true;self.equipped=i as u8;
+                }
+                self.coins-=PRICES[i];
+            }
+            "equip" if i==0 || (i<=3 && self.owned[i-1])=>{self.equipped=i as u8;}
+
+            "task" if i<GOALS.len() && self.actions[i]>=GOALS[i] && !self.daily[i]=>{
+                self.daily[i]=true;self.xp+=XP[i];
+            }
+            "pass" if self.premium && i<REWARDS.len() && self.xp>=100*(i as u32+1) && !self.rewards[i]=>{
+                self.rewards[i]=true;self.coins+=REWARDS[i];
+            }
+            _=>return false
+        }
+        true
+    }
+    fn observe(&mut self,p:&Fighter,game:&Match,alive:usize){
+        self.reset_day(day());
+        for (i,done) in [(p.air==AIR_TICKS && !p.flip) || (p.air==FLIP_TICKS && p.flip),p.dash_flash==9,p.pulse==10].iter().enumerate(){
+            if *done{self.actions[i+1]=(self.actions[i+1]+1).min(GOALS[i+1]);}
+        }
+        if p.alive && p.place==0 && !game.over{return;}
+        let win=game.winner==Some(p.id);
+        let place=if game.race{
+            if p.place>0{p.place}else{
+                1+game.fighters.iter().filter(|q|q.alive && (q.place>0 || q.y<p.y || (q.y==p.y && q.id<p.id))).count()
+            }
+        }else if win{1}else{(alive+1).max(2).min(game.capacity)};
+        let survived=game.capacity-place;
+        let points=(survived*30/(game.capacity-1)) as u32+if win{15}else{0};
+        let xp=40+points;
+        self.name=p.name.clone();self.flag=p.flag.clone();self.skin=p.skin;
+        self.coins+=if win {100}else{25};
+        self.rounds+=1;self.wins+=win as u32;self.points+=points;self.xp+=xp;
+        self.actions[0]=1;
+        if place<=3{self.actions[4]=1;}
+        self.history.insert(0,ResultRow{place,size:game.capacity,seconds:(game.tick/30) as u32,points,xp,win,skin:p.skin});
+        self.history.truncate(10);
+    }
+}
+type Board=HashMap<String,Player>;
+#[derive(Default)]
+pub struct Season{
+    players:Board,
+    pub guests:HashMap<u64,String>,
+    saver:Option<watch::Sender<Board>>,
+}
+impl Season{
+    pub fn load()->Self{
+        let path=PathBuf::from("data/season-1.json");
+        let players=match fs::read(&path){
+            Ok(bytes)=>serde_json::from_slice(&bytes).expect("invalid season data"),
+            Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Board::new(),
+            Err(e)=>panic!("cannot read season data: {e}")
+        };
+        let (saver,mut writes)=watch::channel(Board::new());
+        // A single writer prevents an older snapshot from replacing a newer one.
+        std::thread::spawn(move||{
+            let rt=tokio::runtime::Builder::new_current_thread().build().unwrap();
+            while rt.block_on(writes.changed()).is_ok(){
+                let bytes=serde_json::to_vec(&*writes.borrow_and_update()).unwrap();
+                let tmp=path.with_extension("tmp");
+                if let Err(err)=fs::create_dir_all("data").and_then(|_|fs::write(&tmp,bytes)).and_then(|_|fs::rename(tmp,&path)){
+                    eprintln!("Cannot save progress: {err}");
+                }
+            }
+        });
+        Self{players,saver:Some(saver),..Default::default()}
+    }
+    pub fn ability(&self,key:&str)->u8{
+        self.players.get(key).map_or(0,|p|p.equipped)
+    }
+    pub fn valid(id:&str)->bool{id.len()==32 && id.bytes().all(|b|b.is_ascii_hexdigit())}
+    fn save(&self){
+        if let Some(tx)=&self.saver{tx.send_replace(self.players.clone());}
+    }
+    // Only score human slots that were playing before this simulation step.
+    // A spectator joining mid-round or a repeated results frame cannot earn XP.
+    pub fn advance(&mut self,game:&mut Match){
+        if game.starts_in>0 || game.over{game.step();return;}
+        let playing:Vec<_>=game.fighters.iter().filter(|p|!p.bot && p.alive && p.place==0).map(|p|p.id).collect();
+        game.step();
+        let alive=game.fighters.iter().filter(|p|p.alive).count();
+        let mut dirty=false;
+        for p in &game.fighters{
+            if p.bot || !playing.contains(&p.id){continue;}
+            let Some(key)=self.guests.get(&p.id) else{continue;};
+            let player=self.players.entry(key.clone()).or_default();
+            player.played+=1;
+            if player.played%150==0{dirty=true;}
+            if (p.air==AIR_TICKS && !p.flip) || (p.air==FLIP_TICKS && p.flip) || p.dash_flash==9 || p.pulse==10 || !p.alive || p.place>0 || game.over{
+                player.observe(p,game,alive);
+                dirty=true;
+            }
+        }
+        if dirty{self.save();}
+    }
+    fn view(&self,id:&str)->Json<Value>{
+        let mut me=self.players.get(id).cloned().unwrap_or_default();
+        me.reset_day(day());
+        let mut list:Vec<_>=self.players.iter().filter(|(_,p)|p.rounds>0).collect();
+        list.sort_by(|(ka,a),(kb,b)|b.points.cmp(&a.points).then(b.wins.cmp(&a.wins)).then(ka.cmp(kb)));
+        let rank=list.iter().position(|(k,_)|k.as_str()==id).map(|v|v+1);
+        let top:Vec<_>=list.iter().take(50).map(|(k,p)|json!({"name":p.name,"flag":p.flag,"skin":p.skin,
+            "points":p.points,"wins":p.wins,"rounds":p.rounds,"self":k.as_str()==id})).collect();
+        Json(json!({"me":me,"rank":rank,"top":top,"goals":GOALS,"xp":XP,"rewards":REWARDS,"prices":PRICES}))
+    }
+}
+fn guest(headers:&HeaderMap)->Result<&str,StatusCode>{
+    headers.get("x-player").and_then(|h|h.to_str().ok()).filter(|s|Season::valid(s)).ok_or(StatusCode::BAD_REQUEST)
+}
+pub async fn read(State(lobby):State<Shared>,headers:HeaderMap)->Result<Json<Value>,StatusCode>{
+    Ok(lobby.lock().unwrap().season.view(guest(&headers)?))
+}
+#[derive(Deserialize)]
+pub struct Claim{kind:String,index:usize}
+pub async fn claim(State(lobby):State<Shared>,headers:HeaderMap,Json(req):Json<Claim>)->Result<Json<Value>,StatusCode>{
+    let key=guest(&headers)?;
+    let mut lock=lobby.lock().unwrap();
+    let board=&mut lock.season;
+    let p=board.players.get_mut(key).ok_or(StatusCode::CONFLICT)?;
+    p.reset_day(day());
+    if !p.claim(&req.kind,req.index){return Err(StatusCode::CONFLICT);}
+    board.save();
+    Ok(board.view(key))
+}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn rewards_require_progress_and_cannot_repeat(){
+        let mut p=Player::default();
+        p.reset_day(2);
+        assert!(!p.claim("task",0));
+        assert!(!p.claim("pass",0));
+        p.premium=true;p.xp=40;p.actions[0]=1;
+        assert!(p.claim("task",0));
+        assert!(!p.claim("task",0));
+        assert!(p.claim("pass",0));
+        assert!(!p.claim("pass",0));
+        p.reset_day(3);
+        assert_eq!((p.actions[0],p.coins,p.xp),(0,100,100));
+        assert!(!p.claim("pass",0));
+    }
+    #[test]
+    fn goals_shop_and_pass_are_atomic(){
+        let mut p=Player::default();
+        p.xp=100;
+        assert!(!p.claim("pass",0));
+        assert!(!p.claim("equip",2));
+        assert!(!p.claim("goal",0));
+        p.wins=5;p.played=53999;
+        assert!(p.claim("goal",0));assert!(!p.claim("goal",0));
+        assert!(!p.claim("goal",1));
+        p.played+=1;
+        assert!(p.claim("goal",1));assert_eq!(p.coins,500);
+        assert!(!p.claim("buy",0));
+        p.coins+=900;
+        assert!(p.claim("buy",0));assert_eq!(p.coins,400);
+        assert!(p.claim("pass",0));assert_eq!(p.coins,500);
+        assert!(p.claim("buy",1));assert_eq!(p.equipped,1);
+        assert_eq!(p.coins,200);p.coins+=1200;
+        assert!(!p.claim("buy",1));assert!(!p.claim("buy",0));
+        assert_eq!(p.coins,1400);
+    }
+    #[test]
+    fn no_duplicate_scores_or_spectator_credit(){
+        let mut g=Match::new(4);
+        let mut s=Season::default();
+        let id="0123456789abcdef0123456789abcdef";
+        g.starts_in=0;
+        g.fighters[0].bot=false;
+        g.fighters[1].alive=false;
+        s.guests.insert(g.fighters[0].id,id.into());
+        s.advance(&mut g);
+        s.advance(&mut g);
+        assert_eq!(s.players[id].wins,1);
+        assert_eq!(s.players[id].rounds,1);
+        assert_eq!(s.view(id).0["rank"],1);
+        assert!(!s.view(id).0.to_string().contains(id));
+    }
+}

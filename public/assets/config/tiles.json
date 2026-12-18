@@ -1,0 +1,14 @@
+{
+  "defaults": {
+    "axis":"Z",
+    "profile":"prototype",
+    "scale":[40.5,67,40.5],
+    "offset":[0,-20.1,0]
+  },
+  "states":[
+    {"id":"intact","file":"environment/hex_intact.glb"},
+    {"id":"cracked","file":"environment/hex_cracked.glb"},
+    {"id":"warning","file":"environment/hex_warning.glb","glow":true},
+    {"id":"falling","file":"environment/hex_falling.glb","glow":true}
+  ]
+}

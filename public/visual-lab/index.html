@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>LAST ONE · Студия бойцов</title>
+<link rel="stylesheet" href="/visual-lab/lab.css">
+<script type="module" src="/lab.js?v=islands-12"></script>
+</head>
+<body>
+<main>
+<header><div><a href="/">LAST ONE</a><h1>Студия бойцов</h1></div><p id="lab-status" role="status">Загрузка 3D-моделей…</p></header>
+<div class="viewport"><canvas id="lab-canvas" aria-label="Трёхмерная сцена бойца и Lava Hex"></canvas></div>
+<nav aria-label="Управление визуальной сценой">
+<label>Боец <select id="lab-fighter"></select></label>
+<label>Камера <select id="lab-camera"><option value="cinematic">Cinematic</option><option value="gameplay">Gameplay</option><option value="close">Close-up</option></select></label>
+<label>Анимация <select id="lab-motion"><option value="idle">Idle</option><option value="run">Run</option><option value="jump">Jump</option><option value="push">Push</option><option value="dash">Dash</option><option value="fall">Fall</option><option value="victory">Victory</option></select></label>
+<label>Графика <select id="lab-quality"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select></label>
+<button id="lab-tile" type="button">Разрушить плитку</button>
+<button id="lab-capture" type="button">Сохранить кадр</button>
+<a href="/art/prototype.jpg" target="_blank" rel="noopener">Прототип арены</a>
+</nav>
+</main>
+</body>
+</html>
+

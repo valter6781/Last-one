@@ -1,0 +1,60 @@
+{
+  "defaults": {
+    "axis": "Y",
+    "ground": true,
+    "profile": "authored",
+    "scale": 52
+  },
+  "characters": [
+    {
+      "id": "hoodie",
+      "file": "royale/hoodie.glb",
+      "label": "Худи"
+    },
+    {
+      "id": "panda",
+      "file": "royale/panda.glb",
+      "label": "Панда"
+    },
+    {
+      "id": "astronaut",
+      "file": "royale/astronaut.glb",
+      "label": "Астронавт"
+    },
+    {
+      "id": "ninja",
+      "file": "royale/ninja.glb",
+      "label": "Ниндзя"
+    },
+    {
+      "id": "dino",
+      "file": "royale/dino.glb",
+      "label": "Динозавр"
+    },
+    {
+      "id": "pirate",
+      "file": "royale/pirate.glb",
+      "label": "Пират"
+    },
+    {
+      "id": "knight",
+      "file": "royale/knight.glb",
+      "label": "Рыцарь"
+    },
+    {
+      "id": "cat",
+      "file": "royale/cat.glb",
+      "label": "Котик"
+    },
+    {
+      "id": "banana",
+      "label": "Банан",
+      "file": "royale/banana.glb"
+    },
+    {
+      "id": "bunny",
+      "label": "Заяц",
+      "file": "royale/bunny.glb"
+    }
+  ]
+}

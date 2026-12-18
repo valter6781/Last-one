@@ -1,0 +1,2 @@
+{"name":"last-one-client","private":true,"type":"module","scripts":{"build":"tsc --noEmit && esbuild client/scene.tsx --bundle --format=esm --minify --outfile=public/scene.js && esbuild client/lab/main.ts --bundle --format=esm --minify --outfile=public/lab.js"},"dependencies":{"three":"^0.180.0","react":"^19.2.0","react-dom":"^19.2.0"},"devDependencies":{"@types/three":"^0.180.0","@types/react":"^19.2.0","@types/react-dom":"^19.2.0","esbuild":"^0.25.0","typescript":"^5.9.0"}}
+
