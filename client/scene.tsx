@@ -19,7 +19,7 @@ type Snapshot = {tick:number;tiles:Tile[];fighters:Fighter[];over?:boolean;winne
 type Frame = {race?:boolean;gates?:Gate[];finish?:number;course?:Layout|null;capacity?:number;tiles:Tile[];tick:number;fighters:Fighter[];previous?:Snapshot|null;alpha:number;now:number;winner?:number|null;over?:boolean;you?:number};
 type Joint = {node:T.Object3D;rest:T.Quaternion;kind:"arm"|"leg"|"head"|"spine";side:number;ax:number;az:number;vx:number;vz:number};
 type Rag = {kind:"die"|"drop";t:number;px:number;py:number;pz:number;vx:number;vy:number;vz:number;rx:number;rz:number;wx:number;wz:number;sunk?:number};
-type Actor = {diveAt?:number;lastDash?:number;joints:Joint[];rag?:Rag;landed?:number;hitSeen?:number;tilt:[number,number];trail:T.Group;bubble:T.Mesh;root:T.Group;rig:T.Group;limbs:T.Group[];angle:number;fall?:number;seenAlive:boolean;wave:T.Mesh;skin:number;animation?:ReturnType<typeof makeActions>;motion?:Motion;action?:T.AnimationAction};
+type Actor = {asset?:unknown;diveAt?:number;lastDash?:number;joints:Joint[];rag?:Rag;landed?:number;hitSeen?:number;tilt:[number,number];trail:T.Group;bubble:T.Mesh;root:T.Group;rig:T.Group;limbs:T.Group[];angle:number;fall?:number;seenAlive:boolean;wave:T.Mesh;skin:number;animation?:ReturnType<typeof makeActions>;motion?:Motion;action?:T.AnimationAction};
 type ModelPart = {mesh:T.Mesh;matrix:T.Matrix4};
 type TileBatch = {mesh:T.InstancedMesh;matrix:T.Matrix4};
 
@@ -300,6 +300,7 @@ class Arena3D {
   }
 
   portraits(only?:string){
+    if(!only) return this.art.portraits;
     const viewport=new T.Scene();
     const camera=new T.OrthographicCamera(-36,36,38,-38,1,280);
     camera.position.set(-57,52,154);
@@ -795,12 +796,14 @@ class Arena3D {
     if(!f.alive&&!this.actors.has(f.id)) return;
     let actor=this.actors.get(f.id);
     const skin=f.skin??0;
-    if(actor && actor.skin!==skin){
+    // Rebuild when the skin changes or its real model has just finished loading.
+    if(actor && (actor.skin!==skin || actor.asset!==(this.art.characters[skin]??this.art.characters[0]))){
       this.removeActor(f.id,actor);
       actor=undefined;
     }
     if(!actor){
       actor=this.newActor(skin);
+      actor.asset=this.art.characters[skin]??this.art.characters[0];
       this.actors.set(f.id,actor);
     }
     const a=actor;
@@ -1062,15 +1065,19 @@ async function start(){
   window.addEventListener("last-one-loading",onProgress);
   try {
     if(!canvas) throw new Error("Игровая сцена недоступна.");
-    const art=await loadArena(preparePrototype);
+    let saved:string|null=null;
+    try{saved=localStorage.getItem("last-one-skin");}catch{/* storage may be off */}
+    const art=await loadArena(preparePrototype,saved);
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-28";
+    runtime.src="game.js?v=land-30";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;
       if(status) status.textContent="";
+      // Everyone else's characters load in the background now.
+      setTimeout(()=>{void art.streamRest();},300);
     });
     runtime.addEventListener("error",()=>{
       if(status) status.textContent="Не удалось запустить клиент. Обнови страницу.";

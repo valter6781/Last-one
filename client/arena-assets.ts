@@ -165,7 +165,19 @@ export function parts(model:T.Group){
   return result;
 }
 
-export async function loadArena(prepare:PreparePrototype){
+// Small pre-rendered portraits for the menus (public/art/portraits), so menus don't need the 3D models.
+export type Portrait={id:string;label:string;canvas:HTMLCanvasElement};
+function loadPortraits(configs:ModelConfig[]):Promise<Portrait[]>{
+  return Promise.all(configs.map(config=>new Promise<Portrait>(resolve=>{
+    const canvas=document.createElement("canvas");canvas.width=216;canvas.height=224;
+    const img=new Image();
+    img.onload=()=>{canvas.getContext("2d")!.drawImage(img,0,0,216,224);resolve({id:config.id,label:config.label??config.id,canvas});};
+    img.onerror=()=>resolve({id:config.id,label:config.label??config.id,canvas});
+    img.src="/art/portraits/"+config.id+".webp?v=1";
+  })));
+}
+// Only your own character (and the tiles) are needed to start; the others stream in afterwards.
+export async function loadArena(prepare:PreparePrototype,firstSkin?:string|null){
   const [skinConfig,tileConfig,env]=await Promise.all([
     readConfig<WithDefaults<{characters:ModelConfig[]}>>("characters"),
     readConfig<WithDefaults<{states:ModelConfig[]}>>("tiles"),
@@ -178,13 +190,26 @@ export async function loadArena(prepare:PreparePrototype){
     if(!config) throw new Error("В конфигурации отсутствует модель "+id);
     return config;
   };
-  const [characters,tiles,decor,wall]=await Promise.all([
-    Promise.all(names.map(id=>loadModel({...skinConfig.defaults,...get(skinConfig.characters,id)},"character",prepare))),
+  const configs=names.map(id=>({...skinConfig.defaults,...get(skinConfig.characters,id)}));
+  const firstIndex=Math.max(0,names.indexOf(firstSkin??""));
+  const [first,portraits,tiles,decor,wall]=await Promise.all([
+    loadModel(configs[firstIndex],"character",prepare),
+    loadPortraits(configs),
     Promise.all(states.map(id=>loadModel({...tileConfig.defaults,...get(tileConfig.states,id)},"tile",prepare))),
     Promise.all(env.models.map(async config=>({model:await loadModel(config,"environment",prepare),config}))),
     env.wall?.model?loadModel({id:"wall",file:env.wall.model},"environment",prepare):undefined
   ]);
-  return {characters,tiles,decor,wall,wallPlacement:env.wall};
+  // Until a character's model arrives it is shown with yours; "last-one-model" says when to swap.
+  const characters:LoadedModel[]=configs.map(()=>first);
+  // Call once the game is up: fetch the rest, three at a time, so they never slow the start.
+  const streamRest=async()=>{
+    const queue=configs.map((config,i)=>({config,i})).filter(({i})=>i!==firstIndex);
+    const worker=async()=>{for(let job=queue.shift();job;job=queue.shift()){
+      try{const model=await loadModel(job.config,"character",prepare);characters[job.i]=model;window.dispatchEvent(new CustomEvent("last-one-model",{detail:job.i}));}catch{/* keep the stand-in */}
+    }};
+    await Promise.all([worker(),worker(),worker()]);
+  };
+  return {characters,portraits,streamRest,tiles,decor,wall,wallPlacement:env.wall};
 }
 
 export function cloneModel(model:LoadedModel){

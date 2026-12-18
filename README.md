@@ -69,3 +69,4 @@
 
 ## Models
 Characters are built with `python3 build-royale.py <hero>` and then compressed with `./pack-models.sh` (meshopt, needs `@gltf-transform/cli`).
+After adding a character, start the server and run `node make-portraits.cjs` to refresh the menu portraits (public/art/portraits).
