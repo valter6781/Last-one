@@ -190,7 +190,7 @@ export class ChaseCamera {
     // behind you. It never swings when you run sideways or towards it, and waits after a swipe.
     if(this.moving) this.steady+=dt; else this.steady=0;
     // Follow only once the thumb settles on a direction (wobbles don't move the view).
-    if(this.stickInput && this.moving && this.steady>.18 && this.sinceManual>.6 && !this.autoTurn){
+    if(this.stickInput && this.moving && this.steady>.12 && this.sinceManual>.6 && !this.autoTurn){
       // Swing behind the runner smoothly, a full turn in about a second; when running straight
       // at the camera, keep turning the same way instead of flipping between left and right.
       let diff=shortest(this.course-this.targetYaw);

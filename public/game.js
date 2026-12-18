@@ -242,7 +242,7 @@ byId("pad-reset").onclick=()=>{prefs={...defaults};configureTouch();};
 const presets={
   easy:{pad:{mode:"float",size:115,fade:5,speed:100},camera:"chase"},
   classic:{pad:{mode:"float",size:105,fade:5,speed:120},camera:"chase"},
-  stick:{pad:{mode:"fixed",size:115,fade:0,speed:100},camera:"wide"},
+  stick:{pad:{mode:"fixed",size:115,fade:0,speed:100},camera:"chase"},
   arrows:{pad:{mode:"arrows",size:115,fade:0,speed:100},camera:"chase"},
 };
 function applyPreset(name){

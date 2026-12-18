@@ -53,8 +53,7 @@ let cameraMode:CameraMode="chase";
 let quality:Quality = "medium";
 try {
   const saved = localStorage.getItem("last-one-quality-v2");
-  const savedCamera=localStorage.getItem("last-one-camera-v3");
-  if(savedCamera==="auto" || savedCamera==="wide" || savedCamera==="free") cameraMode=savedCamera;
+  // One camera for everyone: behind the fighter. Other modes are no longer offered.
   if (saved === "low" || saved === "medium" || saved === "high") quality = saved;
 } catch { /* storage can be disabled in a WebView */ }
 
@@ -893,24 +892,18 @@ function RenderSettings() {
   },[]);
   const [camera,setCamera]=useState(cameraMode);
   const [phones,setPhones]=useState(headsetEnabled);
-  const matchCamera=document.getElementById("match-camera");
   // Control presets in game.js switch the camera through this event.
   useEffect(()=>{
     const apply=(e:Event)=>{
       const next=(e as CustomEvent).detail as CameraMode;
-      if(!["chase","auto","wide","free"].includes(next))return;
+      if(next!=="chase")return; // only the behind-the-back camera exists now
       cameraMode=next;setCamera(next);
       try{localStorage.setItem("last-one-camera-v3",next);}catch{/* optional */}
     };
     window.addEventListener("last-one-camera",apply);
     return ()=>window.removeEventListener("last-one-camera",apply);
   },[]);
-  const cameraSelect=()=> <label>Камера <select value={camera} onChange={event=>{
-    cameraMode=event.target.value as CameraMode;
-    event.currentTarget.blur();
-    setCamera(cameraMode);
-    try { localStorage.setItem("last-one-camera-v3",cameraMode); } catch { /* optional preference */ }
-  }}><option value="chase">За спиной</option><option value="auto">Авто</option><option value="wide">Обзор</option><option value="free">Вокруг бойца</option></select></label>;
+
   return <div className="render-settings">
     <label>Графика <select value={selected} onChange={event=>{
       const next=event.target.value as Quality;
@@ -918,14 +911,12 @@ function RenderSettings() {
       setSelected(next);
       try { localStorage.setItem("last-one-quality-v2",next); } catch { /* optional preference */ }
     }}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
-    {cameraSelect()}
     <label>Наушники Худи<input type="checkbox" checked={phones} onChange={e=>{
       const show=e.currentTarget.checked;
       setPhones(show);
       try{localStorage.setItem("last-one-headset",show?"on":"off");}catch{/* optional */}
       window.dispatchEvent(new CustomEvent("hoodie-headset",{detail:show}));
     }}/></label>
-    {matchCamera && createPortal(cameraSelect(),matchCamera)}
     <output id="render-meter" aria-label="Частота кадров и вызовы рендера"/>
   </div>;
 }
@@ -953,7 +944,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-15";
+    runtime.src="game.js?v=land-16";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;
