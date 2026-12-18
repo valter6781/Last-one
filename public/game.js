@@ -57,7 +57,8 @@ if (tg) {
   tg.ready(); tg.expand();
   try { tg.disableVerticalSwipes?.(); } catch {}
   try { tg.requestFullscreen?.(); } catch {}
-  try { tg.lockOrientation?.(); } catch {}
+  // lockOrientation would pin whatever way the phone is held now (often upright), so leave rotation free.
+  try { tg.unlockOrientation?.(); } catch {}
   tg.setHeaderColor?.("#140b2c"); tg.setBackgroundColor?.("#140b2c");
   const start = tg.initDataUnsafe?.start_param || "";
   const [code, size, race] = start.split("_");
