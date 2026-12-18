@@ -1,13 +1,7 @@
 services:
-  # Frankfurt is much closer to Ukraine than the default US region (about 50 ms instead of 200+).
   - type: web
-    name: last-one-eu
+    name: last-one
     runtime: docker
-    region: frankfurt
     plan: free
     healthCheckPath: /
     autoDeploy: true
-    envVars:
-      # Paste the bot token in the Render dashboard; it is never stored in the repository.
-      - key: TELEGRAM_BOT_TOKEN
-        sync: false
