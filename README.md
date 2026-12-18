@@ -66,3 +66,6 @@
 3. Сервер сам добавит боту кнопку меню «Играть», команду /start с кнопкой запуска и описание. В игре «Позвать друзей» внутри Telegram отправляет ссылку `t.me/<бот>?start=…`, которая открывает вашу комнату.
 
 Токен храните только в настройках хостинга, не в репозитории. Адрес игры сервер берёт из `RENDER_EXTERNAL_URL` (Render задаёт его сам) или из `PUBLIC_URL`.
+
+## Models
+Characters are built with `python3 build-royale.py <hero>` and then compressed with `./pack-models.sh` (meshopt, needs `@gltf-transform/cli`).

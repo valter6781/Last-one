@@ -4,7 +4,7 @@ body:not(.in-match) main{
   --glass:linear-gradient(155deg,#37257cf5,#19124de8 62%,#332070e8);
   --stroke:1.5px solid #afb6ffac;
   --relief:0 4px 0 #0d072baf,0 8px 19px #09052955,inset 0 2px #ffffff2c;
-  background:#14104a url("art/hall.png") center center / max(100%,135dvh) 100% no-repeat;
+  background:#14104a url("art/hall.jpg") center center / max(100%,135dvh) 100% no-repeat;
   font-family:"Segoe UI",system-ui,sans-serif;
   isolation:isolate
 }

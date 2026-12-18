@@ -1,4 +1,5 @@
 import * as T from "three";
+import {MeshoptDecoder} from "three/addons/libs/meshopt_decoder.module.js";
 import {GLTFLoader} from "three/addons/loaders/GLTFLoader.js";
 import {clone as cloneSkeleton} from "three/addons/utils/SkeletonUtils.js";
 
@@ -26,6 +27,8 @@ export function displayHeadset(object:T.Object3D,show:boolean){
   if(headset)headset.visible=show;
 }
 const loader=new GLTFLoader();
+// Character models are meshopt-compressed (see pack-models.sh).
+loader.setMeshoptDecoder(MeshoptDecoder);
 const cache=new Map<string,ReturnType<GLTFLoader["loadAsync"]>>();
 const motions: Motion[]=["idle","run","jump","dash","push","hit","fall","victory"];
 
@@ -74,7 +77,7 @@ function prepareAnimatedPack(scene:T.Group){
 const progress={total:0,done:0};
 const report=()=>window.dispatchEvent(new CustomEvent("last-one-loading",{detail:{...progress}}));
 export async function loadModel(config:ModelConfig,kind:Parameters<PreparePrototype>[2],prepare:PreparePrototype):Promise<LoadedModel>{
-  const url="/assets/models/"+config.file+(config.file.startsWith("royale/")?"?v=islands-14":"");
+  const url="/assets/models/"+config.file+(config.file.startsWith("royale/")?"?v=islands-15":"");
   let request=cache.get(url);
   if(!request){
     progress.total++;report();

@@ -104,7 +104,7 @@
 .in-match .actions #skill[hidden]{display:none}
 .in-match .actions #skill:before{content:"✦";line-height:1;font-size:20px}
 .in-match.finished .stage,.in-match.finished #arena{background:transparent}
-.in-match.finished main{background:#14104a url("art/hall.png") center center / max(100%,135dvh) 100% no-repeat}
+.in-match.finished main{background:#14104a url("art/hall.jpg") center center / max(100%,135dvh) 100% no-repeat}
 .in-match.finished .match-controls,.in-match.finished .match-hud,.in-match.finished #match-camera,.in-match.finished #camera-home,.in-match.finished #nameplates{display:none!important}
 .in-match.finished #match-status:not([hidden]){top:78%;width:max-content;padding:12px 18px;font-size:clamp(16px,2.4vw,25px);font-weight:900;color:#ffe376;border:2px solid #ffc647;border-radius:18px;background:linear-gradient(#512895,#26104e)}
 @media(max-aspect-ratio:81/100){
