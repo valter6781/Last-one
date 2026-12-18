@@ -1,10 +1,20 @@
 import * as T from "three";
-export type Gate={kind:"bar"|"slide"|"spin",z:number,speed:number,span:number,height:number};
+export type Gate={kind:"bar"|"slide"|"spin"|"hammer"|"punch"|"bumper"|"wall",z:number,speed:number,span:number,height:number,phase?:number};
+// Same formulas as the server (src/course.rs), so traps are where the server thinks they are.
+const PIVOT=232, BUMPER_X=[-150,0,150];
+export function hammerAngle(g:Gate,t:number){ return g.height*Math.sin(g.speed*t+(g.phase??0)); }
+export function punchOut(g:Gate,t:number,side:number){
+  const off=side<0?0:g.speed/2, u=(((t+(g.phase??0)*10+off)%g.speed)+g.speed)%g.speed/g.speed;
+  return u<.1?u/.1:u<.28?1:u<.55?1-(u-.28)/.27:0;
+}
+export function bumperX(g:Gate,t:number,i:number){ return BUMPER_X[i]+g.span*Math.sin(g.speed*t+(g.phase??0)+i*2.1); }
 
 // One static draw for the start markings, checkpoints, direction arrows and finish.
 export class Course {
   readonly root=new T.Group();
   private movers:T.Group[]=[];
+  // Moving parts of the newer traps: [gate index, part role, side or index, object].
+  private parts2:{gate:number;role:string;k:number;obj:T.Object3D}[]=[];
   private readonly cube=new T.BoxGeometry();
   private readonly paint=new T.MeshStandardMaterial({roughness:.45,metalness:.15});
   private parts:{matrix:T.Matrix4,color:T.Color}[]=[];
@@ -53,9 +63,10 @@ export class Course {
     for(const row of each([7,16,23],28))for(const s of [-1,1])
       this.block(0,1,-63*row+s*39,315,1.7,4,gold);
     this.batch(this.root);
-    for(const gate of gates){
+    gates.forEach((gate,gi)=>{
       const group=new T.Group();
       group.position.z=gate.z;this.root.add(group);this.movers.push(group);
+      if(gate.kind==="hammer"||gate.kind==="punch"||gate.kind==="bumper"){ this.buildTrap(gate,gi,group); return; }
       const h=gate.height,w=gate.span,d=gate.kind==="slide"?30:15;
       this.block(0,h/2,0,w*2,h,d,0xea124f);
       this.block(0,h*.5,0,w*2+1,h*.61,d+1,0x941047);
@@ -70,6 +81,47 @@ export class Course {
         this.block(0,h*1.12,0,25,3,25,gold,Math.PI/4);
       }
       this.batch(group);
+    });
+  }
+  // Swinging hammer, wall pistons and pinball bumpers: each moving part is its own group.
+  private buildTrap(gate:Gate,gi:number,group:T.Group){
+    const ink=0x141646,gold=0xffb509,cream=0xfffcea;
+    const part=(role:string,k:number,parent:T.Group)=>{const g=new T.Group();parent.add(g);this.parts2.push({gate:gi,role,k,obj:g});return g;};
+    if(gate.kind==="hammer"){
+      // Frame: two posts and a crossbar over the track.
+      for(const s of [-1,1]){ this.block(s*262,PIVOT/2,0,16,PIVOT+20,18,ink); this.block(s*262,PIVOT+10,0,22,8,24,gold); }
+      this.block(0,PIVOT+8,0,540,14,16,ink);this.block(0,PIVOT+16,0,540,3,18,gold);
+      this.batch(group);
+      const arm=part("hammer",0,group);arm.position.y=PIVOT;
+      this.block(0,-gate.span/2,0,9,gate.span,9,0x6b6f86);
+      // Heavy drum head across the swing, striped in warning colours.
+      this.block(0,-gate.span,0,76,62,62,0xea124f);
+      for(const x of [-30,0,30]) this.block(x,-gate.span,0,8,64,64,x?gold:cream);
+      this.block(0,-gate.span+34,0,20,10,20,ink);
+      this.batch(arm);
+    } else if(gate.kind==="punch"){
+      for(const s of [-1,1]){
+        this.block(s*278,40,0,28,80,64,ink);this.block(s*278,82,0,32,6,68,gold);
+        this.batch(group);
+        const piston=part("punch",s,group);
+        // Rod reaching back into the wall, and a big red glove.
+        this.block(s*120,0,0,240,10,10,0x9aa3c0);
+        this.block(-s*0,0,0,40,52,48,0xea124f);
+        this.block(-s*21,0,0,4,40,38,cream);
+        this.batch(piston);
+        piston.position.y=38;
+      }
+    } else {
+      for(let i=0;i<3;i++){
+        const b=part("bumper",i,group);
+        const geo=new T.CylinderGeometry(gate.height,gate.height*1.08,40,24);
+        const body=new T.Mesh(geo,new T.MeshStandardMaterial({color:i===1?0x2ee6ff:0xff3fa4,roughness:.35,metalness:.2,emissive:i===1?0x0a4a66:0x5a0a3a}));
+        body.position.y=20;body.castShadow=true;b.add(body);
+        const rim=new T.Mesh(new T.TorusGeometry(gate.height+2,4,8,24),new T.MeshBasicMaterial({color:0xfff3a0}));
+        rim.rotation.x=Math.PI/2;rim.position.y=40;b.add(rim);
+        const cap=new T.Mesh(new T.CylinderGeometry(gate.height*.55,gate.height*.55,6,20),new T.MeshStandardMaterial({color:cream}));
+        cap.position.y=42;b.add(cap);
+      }
     }
   }
   update(gates:Gate[],finish:number,tick:number){
@@ -79,5 +131,11 @@ export class Course {
       if(g.kind==="spin")this.movers[i].rotation.y=-a;
       if(g.kind==="slide")this.movers[i].position.x=145*Math.sin(a);
     });
+    for(const p of this.parts2){
+      const g=gates[p.gate];
+      if(p.role==="hammer") p.obj.rotation.z=hammerAngle(g,tick);
+      else if(p.role==="punch"){ const e=punchOut(g,tick,p.k); p.obj.position.x=p.k*(255-g.span*e)+p.k*20; }
+      else p.obj.position.x=bumperX(g,tick,p.k);
+    }
   }
 }

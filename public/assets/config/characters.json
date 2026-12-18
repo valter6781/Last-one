@@ -55,6 +55,11 @@
       "id": "bunny",
       "label": "Заяц",
       "file": "royale/bunny.glb"
+    },
+    {
+      "id": "spider",
+      "label": "Тарантул",
+      "file": "royale/spider.glb"
     }
   ]
 }

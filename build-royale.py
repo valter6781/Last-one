@@ -6,9 +6,13 @@ import numpy as np
 
 project = Path(__file__).resolve().parent
 hero = sys.argv[1]
+# "spider" (Тарантул) is an original eight-eyed hero built on the ninja body.
+name = hero
+spider = hero=='spider'
+if spider: hero='ninja'
 binary = bytearray()
 g = dict(asset=dict(version="2.0", generator="LAST ONE Arena Royale"), scene=0,
-         scenes=[dict(nodes=[0])], nodes=[dict(name=hero, children=[])],
+         scenes=[dict(nodes=[0])], nodes=[dict(name=name, children=[])],
          meshes=[], materials=[], bufferViews=[], accessors=[], animations=[])
 
 def accessor(values, kind, dtype, component, target=None, bounds=False):
@@ -174,6 +178,9 @@ palette={
  'knight':('292553',gold,'231b3d','261c38','514682m'),
  'cat':('ff71b5','fff6fb','f0479d',white,'9c6fef')
 }
+if spider:
+    palette['ninja']=('1c1e24','3b3f4b','23252c','15161b','a8ff3a')
+    cyan='a8ff3al'
 coat,edge,trouser,mitt,accent=palette[hero]
 styles={'':material('Soft fabric',(255,255,255),.69),
         'm':material('Polished trim',(255,255,255),.30,.38),
@@ -440,7 +447,17 @@ elif hero=='ninja':
     oval(head,(0,.082,.203),(.232,.149,.058),'171536g',.76)
     # One continuous luminous chevron underneath the dark brow.
     visor=[(-.187,.147),(-.137,.158),(-.062,.125),(0,.096),(.062,.125),(.137,.158),(.187,.147),(.171,.085),(.121,.045),(.061,.043),(0,.067),(-.061,.043),(-.121,.045),(-.171,.085)]
-    patch(head,visor,.263,cyan,.002)
+    if spider:
+        # Eight glowing eyes: a big pair, a side pair and four small ones above.
+        for side in sides:
+            oval(head,(side*.072,.1,.254),(.045,.052,.014),'1a2a0c',.8)
+            oval(head,(side*.072,.1,.262),(.036,.043,.011),cyan,.8)
+            oval(head,(side*.088,.118,.27),(.011,.012,.005),'f4ffe0l')
+            oval(head,(side*.148,.118,.262),(.026,.03,.012),cyan,.8)
+            for x,y in [(.032,.172),(.098,.182)]:
+                oval(head,(side*x,y,.276-x*.14),(.016,.017,.008),cyan,.8)
+    else:
+        patch(head,visor,.263,cyan,.002)
     line(head,[(-.209,.156,.243),(-.144,.176,.258),(0,.113,.267),(.144,.176,.258),(.209,.156,.243)],.011,'39396b')
     line(head,[(-.197,.019,.244),(-.109,-.002,.257),(0,.032,.264),(.109,-.002,.257),(.197,.019,.244)],.009,'464475')
     for side,arm,leg in zip(sides,arms,legs):
@@ -452,14 +469,14 @@ elif hero=='ninja':
         line(head,[(side*.22,.222,.211),(side*.157,.272,.221),(side*.051,.305,.203)],.008,'565393')
     oval(spine,(0,.174,.145),(.038,.04,.013),navy,.54)
     oval(spine,(0,.174,.157),(.013,.019,.008),cyan,.52,.68)
-    oval(spine,(0,.288,0),(.221,.063,.18),'503098',.69)
+    oval(spine,(0,.288,0),(.221,.063,.18),'2b2f38' if spider else '503098',.69)
     oval(spine,(0,.064,0),(.194,.036,.146),black,.71)
     oval(spine,(0,.064,.15),(.037,.023,.009),cyan,.46)
     for side in sides:
         line(spine,[(side*.153,.092,.089),(side*.113,.122,.116),(side*.089,.223,.12)],.006,'5d5088')
         oval(arm,(side*.115,-.159,.089),(.019,.01,.006),cyan)
     for j in range(2):
-        oval(spine,(-.228,.283-j*.067,-.13),(.156,.033,.045),'693bc2',.58,.19+j*.26)
+        if not spider: oval(spine,(-.228,.283-j*.067,-.13),(.156,.033,.045),'693bc2',.58,.19+j*.26)
 elif hero=='banana':
     # One continuous bent fruit, without a separate head, belt or humanoid torso.
     # The fruit and glasses follow the spine. Only the small extremities swing.
@@ -635,6 +652,20 @@ elif hero=='panda':
     oval(spine,(0,.215,-.19),(.166,.029,.032),'99d642',.47)
     for x in [-.121,-.052,.052,.121]:
         oval(spine,(x,.215,-.19),(.009,.032,.035),'f6d583' if abs(x)<.1 else '417525',.59)
+elif spider:
+    # Four jointed spider legs on the back, plus an hourglass mark.
+    for side in sides:
+        for k,(y,dy) in enumerate([(.215,.11),(.135,-.02)]):
+            pts=[(side*.06,y,-.15),(side*(.21+.02*k),y+dy+.08,-.21),(side*(.36+.03*k),y+dy+.02,-.22),(side*(.42+.04*k),y-.12+dy*.3,-.19)]
+            line(spine,pts,.023-.004*k,'2a2d36')
+            for q in pts[1:3]:
+                oval(spine,q,(.022,.022,.022),'3b3f4b',.7)
+                oval(spine,(q[0],q[1],q[2]-.004),(.01,.01,.024),cyan)
+            oval(spine,pts[-1],(.014,.02,.014),cyan,.7)
+    oval(spine,(0,.185,-.152),(.034,.03,.01),cyan,.7)
+    oval(spine,(0,.118,-.152),(.028,.026,.01),cyan,.7)
+    # A web-thread line across the chest and a lime belt buckle.
+    line(spine,[(-.12,.235,.122),(0,.205,.15),(.12,.235,.122)],.005,cyan)
 elif hero=='ninja':
     # Pair of crossed sheathed blades with wrapped grips.
     for side in sides:
@@ -746,7 +777,7 @@ elif hero=='panda':
 elif hero=='ninja':
     for s in sides:
         line(head,[(s*.272,.134,.197),(s*.311,.137,.117),(s*.322,.153,.034),(s*.302,.167,-.09),(s*.221,.147,-.188)],.006,cyan)
-        line(head,[(s*.167,.112,.267),(s*.129,.098,.267),(s*.08,.081,.267)],.005,'adffffl')
+        if not spider: line(head,[(s*.167,.112,.267),(s*.129,.098,.267),(s*.08,.081,.267)],.005,'adffffl')
 elif hero=='astronaut':
     for s in sides:
         for n in range(3):
@@ -876,5 +907,5 @@ glb=struct.pack("<4sIIII",b"glTF",2,28+len(data)+len(binary),len(data),0x4e4f534
 
 folder=project/'public/assets/models/royale'
 folder.mkdir(exist_ok=True)
-(folder/(hero+'.glb')).write_bytes(glb)
-print(hero,len(glb),len(g['meshes']))
+(folder/(name+'.glb')).write_bytes(glb)
+print(name,len(glb),len(g['meshes']))
