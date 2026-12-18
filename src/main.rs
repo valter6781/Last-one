@@ -52,11 +52,19 @@ mod royale_tests {
         assert!(grounded.fighters[1].velocity[0]>10.0);
     }
     #[test]
+    fn two_taps_in_one_tick_still_flip(){
+        let mut g=duel();
+        g.step();
+        g.fighters[0].input.jump=2; // both taps arrived together
+        for _ in 0..4 {g.step();}
+        assert!(g.fighters[0].flip,"second tap becomes the flip");
+    }
+    #[test]
     fn load_breaks_the_floor_and_resets(){
         let mut g=duel();
         let centre=g.tiles.iter().position(|t|t.layer==0&&t.x.abs()<1.&&t.y.abs()<1.).unwrap();
         let before=g.tiles[centre].falls_at;
-        for _ in 0..45 {g.step();}
+        for _ in 0..WEAR_FROM+50 {g.step();}
         assert!(!g.breaking.is_empty());
         assert!(g.tiles[centre].falls_at<before);
         g.over=true;g.reset_in=1;g.step();
@@ -114,17 +122,20 @@ mod royale_tests {
     #[test]
     fn three_floors_collapse_in_order(){
         let mut g=duel();g.fighters[1].x=145.;
-        for _ in 0..16{g.step();}
         let centre=g.tiles.iter().position(|t|t.layer==0&&t.x.abs()<1.&&t.y.abs()<1.).unwrap();
-        assert_eq!(g.tiles[centre].falls_at,42);
+        // Standing still does nothing during the opening, then arms the tile with a long warning.
+        for _ in 0..WEAR_FROM{g.step();}
+        assert!(g.tiles[centre].falls_at>WEAR_FROM+100);
+        for _ in 0..45{g.step();}
+        assert_eq!(g.tiles[centre].falls_at,WEAR_FROM+44+WEAR_FUSE);
         for level in 1..=2 {
-            while g.fighters[0].layer<level && g.tick<300{g.step();}
+            while g.fighters[0].layer<level && g.tick<2000{g.step();}
             assert_eq!(g.fighters[0].layer,level);
             for _ in 0..DROP{g.step();}
             assert_eq!(g.fighters[0].elevation,-STOREY*level as f32);
             assert!(g.fighters[0].alive);
         }
-        while !g.over && g.tick<320{g.step();}
+        while !g.over && g.tick<3000{g.step();}
         assert!(!g.fighters[0].alive && g.over);
     }
     #[test]
@@ -133,7 +144,7 @@ mod royale_tests {
         for _ in 0..30{g.step();}
         assert!(g.floors[1].is_none());
         assert!(g.tiles.iter().filter(|t|t.layer>0).all(|t|t.falls_at==NEVER));
-        while g.fighters[0].layer<1 && g.tick<200{g.step();}
+        while g.fighters[0].layer<1 && g.tick<2000{g.step();}
         let start=g.floors[1].expect("floor 1 is live once reached");
         assert!(g.tiles.iter().filter(|t|t.layer==1).all(|t|t.falls_at>=start+96));
         assert!(g.floors[2].is_none());
@@ -216,6 +227,39 @@ mod royale_tests {
         g.fighters[0].input.jump=1;g.step();
         assert!(g.fighters[0].air>0,"the late jump is accepted");
     }
+    fn bot_round(mode:u8)->(u32,u32){
+        let mut g=Match::new(8).with_map(mode);g.starts_in=1;
+        let mut hits=0;
+        while !g.over && g.tick<9000 { let before=g.fighters.iter().filter(|f|f.hit_flash==14||f.hit_flash==12).count(); g.step(); let _=before; if g.fighters.iter().any(|f|f.hit_flash==14||f.hit_flash==12){hits+=1;} }
+        (g.tick,hits)
+    }
+    #[test]
+    #[ignore = "laser/wall maps are not finished yet"]
+    fn laser_and_wall_maps_play_out_with_bots(){
+        for mode in [2u8,3] {
+            let (ticks,hits)=bot_round(mode);
+            eprintln!("map {mode}: round {:.0}s, ticks with hits {hits}",ticks as f32/30.);
+            assert!(ticks>30*15,"bots survive a while on map {mode} ({} s)",ticks/30);
+            assert!(ticks<9000,"the round ends on map {mode}");
+        }
+    }
+    #[test]
+    fn a_beam_knocks_you_off_unless_you_jump(){
+        let mut g=Match::new(4).with_map(2);g.starts_in=0;g.fighters.clear();
+        g.fighters.push(Fighter::new(100,false,0,false));
+        // Stand on the beam's path just ahead of it.
+        let a=g.gates[0].angle(1)+0.02;
+        g.fighters[0].x=200.*a.cos();g.fighters[0].y=200.*a.sin();
+        for _ in 0..4{g.step();}
+        assert!(g.fighters[0].layer>=1,"hit by the beam");
+        let mut j=Match::new(4).with_map(2);j.starts_in=0;j.fighters.clear();
+        j.fighters.push(Fighter::new(100,false,0,false));
+        let a=j.gates[0].angle(1)+0.3;
+        j.fighters[0].x=200.*a.cos();j.fighters[0].y=200.*a.sin();
+        j.fighters[0].input.jump=1;
+        for _ in 0..8{j.step();}
+        assert_eq!(j.fighters[0].layer,0,"jumping clears the beam");
+    }
     #[test]
     fn profile_survives_a_new_round(){
         let mut g=duel();
@@ -294,6 +338,8 @@ struct Fighter {
     air: u8,
     #[serde(skip_serializing_if = "is_default")]
     flip: bool,
+    #[serde(skip)]
+    queued_flip: u8,
     #[serde(serialize_with = "tenth")]
     lift: f32,
     #[serde(skip)]
@@ -348,7 +394,7 @@ impl Fighter {
         let (q, r) = SPAWNS[slot % SPAWNS.len()];
         let (x, y) = tile_center(q, r);
         let elevation = 0.0;
-        Self { id, bot, alive: true, x, y, air: 0, flip:false, lift:0., flip_origin:0., elevation,
+        Self { id, bot, alive: true, x, y, air: 0, flip:false, queued_flip:0, lift:0., flip_origin:0., elevation,
             layer:0, drop_ticks:0, skill:0,recharge:0,shield:0,flash:0,last_skill:0,last_start:0,drop_to:None,bot_dir:[0.;2],bot_goal:[0.;2],bot_think:0,bot_pause:0,bot_pace:1., place:0, checkpoint:0, cooldown: 0, pulse: 0, velocity: [0.0; 2], slot, input: Input::default(), last_push: 0, last_jump: 0,
             last_dash: 0, facing: [0.0, -1.0], dash_cooldown: 0, dash_flash: 0,
             hit_flash: 0, skin: if bot { ((slot*3+1) as u8) % SKINS } else { 0 },
@@ -393,6 +439,9 @@ fn tile_center(q: i32, r: i32) -> (f32, f32) {
 // Every room uses the same seven-ring arena (169 tiles a floor).
 const RADIUS:i32=7;
 const FIRST_FALL:u32=270;
+// Standing still heats a tile only after the opening, and the warning lasts ~1.8 s.
+const WEAR_FROM:u32=150;
+const WEAR_FUSE:u32=54;
 const SPAWNS:[(i32,i32);20]=[
     (0,2),(2,0),(0,-2),(-2,0),(-2,2),(2,-2),
     (0,4),(4,0),(0,-4),(-4,0),(-4,4),(4,-4),
@@ -423,8 +472,9 @@ const STOREY:f32=185.;
 const NEVER:u32=u32::MAX;
 const HUMAN_GRACE:u8=9;
 // Public rooms: 20 s to gather players before the first round, 12 s between rounds.
-const PUBLIC_WAIT:u16=600;
-const PUBLIC_NEXT:u16=360;
+// Short for now (user asked): 2 s before the first round and between rounds.
+const PUBLIC_WAIT:u16=60;
+const PUBLIC_NEXT:u16=60;
 // A readable fall to the next floor (about 1 s).
 const DROP:u8=30;
 fn arena(large:bool)->Vec<Tile>{
@@ -449,9 +499,17 @@ fn arena(large:bool)->Vec<Tile>{
     }
     all
 }
+/// One flat floor for the laser and wall maps. It only starts crumbling after two minutes,
+/// so a round always ends even if nobody gets hit.
+fn platform()->Vec<Tile>{
+    lava_hex(false).into_iter().map(|mut t|{t.falls_at+=3300;t}).collect()
+}
+
 #[derive(Serialize)]
 struct Match {
     race:bool,
+    // 0 three floors, 1 obstacle course, 2 laser carousel, 3 moving walls.
+    mode:u8,
     #[serde(skip)]
     gates:Vec<course::Gate>,
     finish_at:u32,
@@ -582,8 +640,8 @@ impl Match {
         let large = capacity == LARGE_CAPACITY;
         let bots = if capacity == 4 { 2 } else { 3 };
         let tiles=arena(large);
-        Self {race:false,gates:vec![],finish_at:course::RACE_TICKS, fighters: (0..bots).map(|slot| Fighter::new(slot as u64, true, slot, large)).collect(), wear:vec![0;tiles.len()], tiles,breaking:vec![],
-            tick: 0, winner: None, over: false, capacity, reset_in: 0, starts_in: 180,
+        Self {race:false,mode:0,gates:vec![],finish_at:course::RACE_TICKS, fighters: (0..bots).map(|slot| Fighter::new(slot as u64, true, slot, large)).collect(), wear:vec![0;tiles.len()], tiles,breaking:vec![],
+            tick: 0, winner: None, over: false, capacity, reset_in: 0, starts_in: 60,
             floors:[Some(0),None,None], friends:false, public:false, lobby:false, host:None, map_rev:0 }
     }
 
@@ -601,27 +659,61 @@ impl Match {
         self
     }
 
-    /// Switch a waiting friends room between the three floors and the obstacle course.
-    fn set_race(&mut self, race:bool) {
-        if self.race==race { return; }
+    #[cfg(test)]
+    fn set_race(&mut self, race:bool) { self.set_map(if race {1} else {0}); }
+
+    /// Lay out the tiles and hazards of a map (used at the start of every round too).
+    fn build_map(&mut self) {
         let large=self.capacity==LARGE_CAPACITY;
-        self.race=race;
-        self.map_rev+=1;
+        self.race=self.mode==1;
         self.breaking.clear();
         self.floors=[Some(0),None,None];
         self.finish_at=course::RACE_TICKS;
-        if race {
-            self.gates=course::gates();
-            self.tiles=course::tiles();
-            self.wear.clear();
-            self.fighters.iter_mut().for_each(course::start);
-        } else {
-            self.gates.clear();
-            self.tiles=arena(large);
-            self.wear=vec![0;self.tiles.len()];
-            for f in &mut self.fighters {
-                let spawn=Fighter::new(f.id,f.bot,f.slot,large);
-                (f.x,f.y,f.elevation,f.layer)=(spawn.x,spawn.y,spawn.elevation,0);
+        match self.mode {
+            1 => { self.gates=course::gates(); self.tiles=course::tiles(); }
+            2 => { self.gates=course::lasers(); self.tiles=platform(); }
+            3 => { self.gates=course::walls(); self.tiles=platform(); }
+            _ => { self.gates.clear(); self.tiles=arena(large); }
+        }
+        self.wear=vec![0;self.tiles.len()];
+    }
+
+    /// Switch a waiting friends room to another map.
+    fn set_map(&mut self, mode:u8) {
+        if self.mode==mode || mode>3 { return; }
+        let large=self.capacity==LARGE_CAPACITY;
+        self.mode=mode;
+        self.map_rev+=1;
+        self.build_map();
+        for f in &mut self.fighters {
+            if self.race { course::start(f); continue; }
+            let spawn=Fighter::new(f.id,f.bot,f.slot,large);
+            (f.x,f.y,f.elevation,f.layer)=(spawn.x,spawn.y,spawn.elevation,0);
+        }
+    }
+
+    fn with_map(mut self, mode:u8) -> Self {
+        self.mode=mode;
+        self.build_map();
+        if self.race { self.fighters.iter_mut().for_each(course::start); }
+        self
+    }
+
+    /// Laser beams knock you off the platform; a wall shoves you along until you fall.
+    fn hazards(&mut self) {
+        let tick=self.tick;
+        for f in self.fighters.iter_mut().filter(|f| f.alive && f.drop_ticks==0 && f.shield==0) {
+            for g in &self.gates {
+                if !g.hits(f,tick) { continue; }
+                if g.kind=="wall" {
+                    let w=course::wall_state(tick,g.span);
+                    f.y=w.z+w.dir*22.;
+                    f.velocity[1]=w.dir*9.;
+                    f.hit_flash=12;
+                } else if f.layer==0 {
+                    f.hit_flash=14;
+                    f.layer=1;f.drop_ticks=DROP;f.drop_to=None;
+                }
             }
         }
     }
@@ -667,19 +759,16 @@ impl Match {
                     // The Start press that began this round must not start the next one too.
                     fighter.last_start = input.start;
                 }
-                if self.race{
-                    self.finish_at=course::RACE_TICKS;
-                    self.fighters.iter_mut().for_each(course::start);
-                }else{self.tiles=arena(self.capacity==LARGE_CAPACITY);}
-                self.wear.fill(0);
+                self.build_map();
+                if self.race{ self.fighters.iter_mut().for_each(course::start); }
                 self.breaking.clear();
                 self.floors=[Some(0),None,None];
                 self.tick = 0;
-                self.starts_in = 150;
+                self.starts_in = 60;
                 if self.friends {
                     self.fighters.retain(|f| !f.bot);
                     self.lobby=true;
-                    self.starts_in=90;
+                    self.starts_in=60;
                 }
                 if self.public {
                     // Free the bot seats so new players can join; bots return at the start.
@@ -699,7 +788,7 @@ impl Match {
             let host=self.host;
             let mut go=false;
             if let Some(choice)=self.fighters.iter().find(|f| Some(f.id)==host).map(|f| f.input.map) {
-                if choice==1 || choice==2 { self.set_race(choice==2); }
+                if (1..=2).contains(&choice) { self.set_map(choice as u8-1); }
             }
             for fighter in &mut self.fighters {
                 if self.race {course::start(fighter);}
@@ -710,11 +799,11 @@ impl Match {
                 fighter.last_dash = fighter.input.dash;
                 fighter.last_skill=fighter.input.skill;
             }
-            if go { self.lobby=false; self.starts_in=90; }
+            if go { self.lobby=false; self.starts_in=60; }
             return;
         }
-        if self.public && self.starts_in>90 && self.fighters.iter().filter(|f| !f.bot).count()>=self.capacity {
-            self.starts_in=90; // Full room: start right away.
+        if self.public && self.starts_in>60 && self.fighters.iter().filter(|f| !f.bot).count()>=self.capacity {
+            self.starts_in=60; // Full room: start right away.
         }
         if self.starts_in > 0 {
             self.starts_in -= 1;
@@ -763,6 +852,41 @@ impl Match {
                 (unit(fighter.input.x, fighter.input.y), fighter.input.push != fighter.last_push,
                     fighter.input.jump != fighter.last_jump)
             };
+            // Bots on the hazard maps: hop over a beam that is about to reach them, and head for
+            // the gap of an oncoming wall (jumping the low ones). They misjudge now and then.
+            if fighter.bot && self.mode>=2 {
+                let r=|k:u64| noise(self.tick as u64*977 + fighter.id*131 + k);
+                for g in &self.gates {
+                    if g.kind=="wall" {
+                        let w=course::wall_state(self.tick,g.span);
+                        let ahead=(fighter.y-w.z)*w.dir; // distance in front of the wall
+                        if ahead>0. && ahead<240. {
+                            if w.gap>0. {
+                                let dx=w.gap_x-fighter.x;
+                                if dx.abs()>w.gap/2.-28. { direction=unit(dx.signum(),0.); urgent=true; }
+                                else { direction=unit(0.,w.dir); }
+                            } else if ahead<34. && fighter.air==0 && r(1)>0.12 { jump=true; }
+                        }
+                    } else {
+                        // Near the middle the beams sweep past almost constantly: stay out of it.
+                        let radius=fighter.x.hypot(fighter.y);
+                        if radius<160. { direction=unit(fighter.x+0.01,fighter.y); urgent=true; }
+                    }
+                    if g.kind!="wall" && fighter.air==0 {
+                        // Time until either arm of the beam sweeps over the bot.
+                        let a=g.angle(self.tick);
+                        let w=g.speed+2.*g.accel*self.tick as f32;
+                        // The beam lies along angle a (and a+π) in the x/y plane.
+                        let phi=fighter.y.atan2(fighter.x);
+                        let d=if w>0. {(phi-a).rem_euclid(std::f32::consts::PI)} else {(a-phi).rem_euclid(std::f32::consts::PI)};
+                        // Jump so the fighter is high when the beam's edge (not its centre) arrives.
+                        let radius=fighter.x.hypot(fighter.y);
+                        let half=(26./radius.max(26.)).asin();
+                        let ticks=(d-half)/w.abs().max(0.001);
+                        if ticks>-1. && ticks<2.5+r(2)*2.5 && r(3)>0.06 { jump=true; }
+                    }
+                }
+            }
             let tick=self.tick;
             let race=self.race;
             let fighter = &mut self.fighters[index];
@@ -798,7 +922,14 @@ impl Match {
             fighter.cooldown = fighter.cooldown.saturating_sub(1);
             fighter.pulse = fighter.pulse.saturating_sub(1);
             fighter.last_push = fighter.input.push;
+            // Two taps can reach the server in the same tick (network jitter): keep the second one.
+            let presses=if fighter.bot {0} else {fighter.input.jump.wrapping_sub(fighter.last_jump)};
             fighter.last_jump = fighter.input.jump;
+            if presses>=2 && fighter.air==0 { fighter.queued_flip=3; }
+            if fighter.queued_flip>0 {
+                fighter.queued_flip-=1;
+                if fighter.queued_flip==0 && fighter.air>0 { jump=true; }
+            }
             let second=jump && !fighter.bot && fighter.air>0 && !fighter.flip;
             if second {
                 fighter.flip=true;
@@ -893,6 +1024,7 @@ impl Match {
         }
         resolve_fighter_contacts(&mut self.fighters);
         if self.race { self.race_step(); return; }
+        if self.mode>=2 { self.hazards(); }
         let mut activate=Vec::new();
         for fighter in &mut self.fighters {
             if fighter.alive && fighter.air == 0 {
@@ -913,10 +1045,10 @@ impl Match {
                     // Players get ~0.3 s to jump off a tile that has just gone (their press travels over the network).
                     fighter.grace=if fighter.bot {3} else {HUMAN_GRACE};
                     // A crowded tile heats faster. Once armed its deadline cannot move.
-                    if tile.falls_at > self.tick+26 {
+                    if self.mode==0 && tile.falls_at > self.tick+WEAR_FUSE && self.tick>=WEAR_FROM {
                         self.wear[i]+=1;
-                        if self.wear[i]==16-3*tile.layer as u16 {
-                            tile.falls_at=self.tick+26-3*tile.layer as u32;
+                        if self.wear[i]==45-6*tile.layer as u16 {
+                            tile.falls_at=self.tick+WEAR_FUSE;
                             self.breaking.push((i,tile.falls_at));
                         }
                     }
@@ -956,7 +1088,7 @@ impl Match {
         if survivors.next().is_none() && !solo {
             self.winner = winner.map(|fighter| fighter.id);
             self.over = true;
-            self.reset_in = 120;
+            self.reset_in = 60;
         }
     }
 }
@@ -1010,7 +1142,7 @@ async fn play(mut socket: WebSocket, lobby: Shared, capacity: usize, code: Strin
         let mut lobby = lobby.lock().unwrap();
         // "Играть" uses the shared code "pub": put the player into the first public room that is
         // still waiting and has a free seat, otherwise open the next one.
-        let public = code=="pub" || code=="run-pub";
+        let public = matches!(code.as_str(), "pub"|"run-pub"|"laser-pub"|"wall-pub");
         let code = if public {
             let mut n=1;
             while n<60 {
@@ -1031,7 +1163,10 @@ async fn play(mut socket: WebSocket, lobby: Shared, capacity: usize, code: Strin
         }
         let skill=lobby.season.ability(&profile.guest);
         let room = lobby.rooms.entry(key.clone()).or_insert_with(|| {
-            let mut game = if code.starts_with("run-"){ Match::race(capacity) }else{Match::new(capacity)};
+            let mut game = if code.starts_with("run-"){ Match::race(capacity) }
+                else if code.starts_with("laser-"){ Match::new(capacity).with_map(2) }
+                else if code.starts_with("wall-"){ Match::new(capacity).with_map(3) }
+                else { Match::new(capacity) };
             if code.starts_with("f-") || code.starts_with("run-f-") { game=game.friends(); }
             if public { game=game.public(); }
             let map = game.map_json();

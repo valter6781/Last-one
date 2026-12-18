@@ -17,7 +17,9 @@ type Tile = {layer?:number;x:number;y:number;falls_at:number;height?:number};
 type Fighter = {shield?:number;flash?:number;skill?:number;layer?:number;drop_ticks?:number;place?:number;id:number;name?:string;flag?:string;x:number;y:number;alive:boolean;skin?:number;air?:number;flip?:boolean;lift?:number;elevation?:number;pulse?:number;dash_flash?:number;hit_flash?:number};
 type Snapshot = {tick:number;tiles:Tile[];fighters:Fighter[];over?:boolean;winner?:number|null};
 type Frame = {race?:boolean;gates?:Gate[];finish?:number;capacity?:number;tiles:Tile[];tick:number;fighters:Fighter[];previous?:Snapshot|null;alpha:number;now:number;winner?:number|null;over?:boolean;you?:number};
-type Actor = {trail:T.Group;bubble:T.Mesh;root:T.Group;rig:T.Group;limbs:T.Group[];angle:number;fall?:number;seenAlive:boolean;wave:T.Mesh;skin:number;animation?:ReturnType<typeof makeActions>;motion?:Motion;action?:T.AnimationAction};
+type Joint = {node:T.Object3D;rest:T.Quaternion;kind:"arm"|"leg"|"head"|"spine";side:number;ax:number;az:number;vx:number;vz:number};
+type Rag = {kind:"die"|"drop";t:number;px:number;py:number;pz:number;vx:number;vy:number;vz:number;rx:number;rz:number;wx:number;wz:number;sunk?:number};
+type Actor = {joints:Joint[];rag?:Rag;landed?:number;hitSeen?:number;tilt:[number,number];trail:T.Group;bubble:T.Mesh;root:T.Group;rig:T.Group;limbs:T.Group[];angle:number;fall?:number;seenAlive:boolean;wave:T.Mesh;skin:number;animation?:ReturnType<typeof makeActions>;motion?:Motion;action?:T.AnimationAction};
 type ModelPart = {mesh:T.Mesh;matrix:T.Matrix4};
 type TileBatch = {mesh:T.InstancedMesh;matrix:T.Matrix4};
 
@@ -86,6 +88,8 @@ class Arena3D {
   private wallClamped=false;
   private watchingFall=false;
   private readonly keyOffset=new T.Vector3(-250,490,400);
+  private readonly jointEuler=new T.Euler();
+  private readonly jointTurn=new T.Quaternion();
   private readonly molten=new T.Mesh(new T.CircleGeometry(352,64),makeLava());
   private readonly uplight=new T.PointLight(0xff682b,62000,590,2);
   private readonly chase=new ChaseCamera();
@@ -277,7 +281,13 @@ class Arena3D {
     const bubble=new T.Mesh(new T.SphereGeometry(42,20,12),new T.MeshBasicMaterial({color:0x42fdff,transparent:true,opacity:.29,depthWrite:false,blending:T.AdditiveBlending}));
     bubble.position.y=30;
     root.add(bubble);
-    return {trail:this.makeTrail(),root,rig,bubble,limbs,angle:0,seenAlive:false,wave,skin,animation};
+    // Rigid body parts of the authored characters: these become the ragdoll's joints.
+    const joints:Joint[]=[];
+    if(object) for(const [name,kind,side] of [["ArmL","arm",1],["ArmR","arm",-1],["LegL","leg",1],["LegR","leg",-1],["Head","head",0],["Spine","spine",0]] as const){
+      const node=object.getObjectByName(name);
+      if(node) joints.push({node,rest:node.quaternion.clone(),kind,side,ax:0,az:0,vx:0,vz:0});
+    }
+    return {joints,tilt:[0,0],trail:this.makeTrail(),root,rig,bubble,limbs,angle:0,seenAlive:false,wave,skin,animation};
   }
 
   setHeadset(show:boolean){
@@ -720,6 +730,60 @@ class Arena3D {
     this.actors.delete(id);
   }
 
+  // Procedural ragdoll. Each body part hangs on a soft spring, so it lags, swings and flops
+  // when the body is shoved, tumbles or falls. Full ragdoll while dropping or falling out;
+  // a short partial one (on top of the animation) when you are hit.
+  private ragdoll(a:Actor,f:Fighter,frame:Frame,dt:number,rag:Rag|undefined,dx:number,dz:number){
+    const now=frame.now;
+    if(rag){
+      const p=rag.kind==="drop"?T.MathUtils.clamp(1-(f.drop_ticks??0)/30,0,1):0;
+      if(rag.kind==="die"){ rag.rx+=rag.wx*dt; rag.rz+=rag.wz*dt; rag.wx*=Math.exp(-.25*dt); }
+      else { rag.rx=1.15*Math.sin(Math.PI*p)*(rag.wx>0?1:-1); rag.rz=.55*Math.sin(Math.PI*p)*Math.sign(rag.wz||1); }
+      const pivot=28;
+      a.rig.rotation.set(rag.rx,0,rag.rz);
+      a.rig.position.set(0,pivot*(1-Math.cos(rag.rx)*Math.cos(rag.rz)),-pivot*Math.sin(rag.rx));
+      a.rig.position.x+=pivot*Math.sin(rag.rz);
+    } else if(a.landed && now-a.landed<260){
+      // Land with a squash, then stand back up.
+      const k=1-(now-a.landed)/260, sq=Math.sin(Math.PI*k)*.22;
+      a.rig.scale.set(1+sq*.6,1-sq,1+sq*.6);
+    }
+    // Hit: lean back away from the push and fling the limbs.
+    const hit=f.alive&&!rag?(f.hit_flash??0):0;
+    if(hit>0 && a.hitSeen!==hit && hit>=12){
+      for(const j of a.joints){ j.vx+=j.kind==="arm"?-14:j.kind==="leg"?6:-5; j.vz+=j.side*9; }
+    }
+    a.hitSeen=hit;
+    const hk=hit/14;
+    if(hk>0){ a.rig.rotation.x-=.5*Math.sin(Math.PI*Math.min(1,hk*1.2)); }
+    // Body sway from sudden speed changes drives the springs too (stops, turns, landings).
+    const ax=(dx-a.tilt[0]), az=(dz-a.tilt[1]);a.tilt=[dx,dz];
+    const turn=Math.hypot(ax,az)>.3&&!rag?Math.min(3,Math.hypot(ax,az))*.8:0;
+    const limp=rag?1:hk;
+    for(const j of a.joints){
+      // Target: limp spread-eagle while falling, flailing in the air; rest pose otherwise.
+      let tx=0,tz=0;
+      if(rag){
+        const flail=rag.kind==="die"?1:.8, w=now*.001;
+        const n1=Math.sin(w*(9+j.side*1.3)+f.id+j.side*2.1), n2=Math.sin(w*(13.7-j.side)+f.id*2.3);
+        if(j.kind==="arm"){ tx=-1.6+.9*n1*flail; tz=j.side*(1.1+.45*n2*flail); }
+        else if(j.kind==="leg"){ tx=.35+.6*n1*flail; tz=j.side*(.35+.25*n2); }
+        else if(j.kind==="head"){ tx=-.35+.25*n2; tz=.25*n1; }
+        else { tx=.15*n1; tz=.12*n2; }
+      }
+      const stiff=rag?38:60, damp=rag?5:9;
+      j.vx+=((tx-j.ax)*stiff-j.vx*damp)*dt + (j.kind==="arm"?turn:turn*.3)*Math.sin(now*.01+j.side);
+      j.vz+=((tz-j.az)*stiff-j.vz*damp)*dt;
+      j.ax=T.MathUtils.clamp(j.ax+j.vx*dt,-2.8,2.8);
+      j.az=T.MathUtils.clamp(j.az+j.vz*dt,-1.8,1.8);
+      const weight=rag?1:Math.max(limp,Math.min(1,Math.hypot(j.ax,j.az)*1.5));
+      if(weight<.01) continue;
+      this.jointEuler.set(j.ax,0,j.az);
+      this.jointTurn.setFromEuler(this.jointEuler);
+      if(rag) j.node.quaternion.copy(j.rest).multiply(this.jointTurn);
+      else j.node.quaternion.multiply(this.jointTurn);
+    }
+  }
   private drawActor(f:Fighter,frame:Frame,dt:number){
     if(!f.alive&&!this.actors.has(f.id)) return;
     let actor=this.actors.get(f.id);
@@ -746,17 +810,34 @@ class Arena3D {
     const moving=speed>.6;
     if(f.alive) {a.fall=undefined;a.seenAlive=true;}
     else if(a.seenAlive&&a.fall===undefined) a.fall=frame.now;
-    const falling=a.fall===undefined?0:(frame.now-a.fall)/1000;
-    a.root.visible=f.alive||(a.seenAlive&&falling<1.6);
+    const step_dt=Math.min(.05,Math.max(0,dt));
+    // Ragdoll: the body goes limp when it drops to the floor below or falls out for good.
+    const dropping=f.alive && (f.drop_ticks??0)>0;
+    const dead=!f.alive && a.seenAlive;
+    if((dead && a.rag?.kind!=="die") || (dropping && !a.rag)){
+      const hx=dx*30,hz=dz*30,hs=Math.hypot(hx,hz),cap=dead?240:0;
+      const k=hs>cap?cap/hs:1;
+      const shove=f.hit_flash?1:0;
+      a.rag={kind:dead?"die":"drop",t:frame.now,px:a.root.position.x,py:a.root.position.y,pz:a.root.position.z,
+        vx:hx*k,vy:dead?40+shove*110:0,vz:hz*k,rx:a.rag?.rx??0,rz:a.rag?.rz??0,
+        wx:(2.6+((f.id*7)%5)*.35+hs*.006)*(dead?1:.8),wz:((f.id%3)-1)*1.4+.5};
+      for(const j of a.joints){ j.vx+=(Math.sin(f.id*3.1+j.side*2+j.ax)*9)+(j.kind==="arm"?-8:4); j.vz+=j.side*7; }
+      a.animation?.mixer.stopAllAction(); a.motion=undefined; a.action=undefined;
+    }
+    if(a.rag?.kind==="drop" && !dropping){ a.rag=undefined; a.landed=frame.now; }
+    if(f.alive && a.rag?.kind==="die") a.rag=undefined;
+    const rag=a.rag;
+    const falling=rag?.kind==="die"?(frame.now-rag.t)/1000:0;
+    a.root.visible=f.alive||(a.seenAlive&&rag!==undefined&&(rag.sunk===undefined||frame.now-rag.sunk<700)&&falling<4);
     const air=f.air??0;
     const airFrame=(old.air??0)>=air ? T.MathUtils.lerp(old.air??0,air,frame.alpha):air;
     const jump=T.MathUtils.lerp(old.lift??0,f.lift??0,frame.alpha);
     const push=(f.pulse??0)/10;
     const thrust=push>0?Math.sin(Math.PI*Math.pow(1-push,.44)):.0;
     const win=frame.over&&frame.winner===f.id;
-    const motion:Motion=!f.alive || f.drop_ticks?"fall":win?"victory":f.hit_flash?"hit":f.dash_flash?"dash":push?"push":air?"jump":moving?"run":"idle";
-    const next=a.animation?.actions[motion];
-    if(a.motion!==motion){
+    const motion:Motion|undefined=rag?undefined:!f.alive || f.drop_ticks?"fall":win?"victory":f.hit_flash?"hit":f.dash_flash?"dash":push?"push":air?"jump":moving?"run":"idle";
+    const next=motion?a.animation?.actions[motion]:undefined;
+    if(motion && a.motion!==motion){
       if(next){
         if(a.action && a.action!==next) a.action.fadeOut(.12);
         next.reset().fadeIn(.12).play();
@@ -764,22 +845,34 @@ class Arena3D {
       a.motion=motion;
       a.action=next;
     }
-    a.animation?.mixer.update(dt);
+    if(!rag) a.animation?.mixer.update(dt);
     const chasing=this.chase.active && f.id===frame.you && f.alive;
     if(a.action && motion==="run") a.action.timeScale=T.MathUtils.clamp(speed/5.45,.75,1.32);
     const step=frame.now*(moving?.022:.006)+f.id;
     const bounce=win?Math.abs(Math.sin(step*2))*15:air?0:moving?Math.abs(Math.sin(step))*7:Math.sin(step)*1.3;
     const floor=T.MathUtils.lerp(old.elevation??0,f.elevation??0,frame.alpha);
-    a.root.position.set(old.x+dx*frame.alpha,floor+1+jump+(next?(motion==="run"?Math.abs(Math.sin((a.action?.time??0)*2*Math.PI/.43))*4.5:win?bounce:0):bounce)-Math.min(150*falling*falling,420),old.y+dz*frame.alpha);
+    if(rag?.kind==="die"){
+      // Keep the momentum it had, fall with gravity and splash into the lava.
+      const lava=this.molten.position.y;
+      if(rag.sunk===undefined){
+        rag.vy-=360*step_dt;
+        const drag=Math.exp(-.9*step_dt);rag.vx*=drag;rag.vz*=drag;
+        rag.px+=rag.vx*step_dt;rag.py+=rag.vy*step_dt;rag.pz+=rag.vz*step_dt;
+        if(rag.py<lava+6){ rag.sunk=frame.now; rag.py=lava+6; }
+      } else {
+        rag.py-=55*step_dt; rag.vx=rag.vz=0; rag.wx*=.9; rag.wz*=.9;
+      }
+      a.root.position.set(rag.px,rag.py,rag.pz);
+    } else
+    a.root.position.set(old.x+dx*frame.alpha,floor+1+jump+(next?(motion==="run"?Math.abs(Math.sin((a.action?.time??0)*2*Math.PI/.43))*4.5:win?bounce:0):bounce),old.y+dz*frame.alpha);
     if(f.id<0) a.angle=-f.x*.002+.13*Math.sin(step*.23);
     if(chasing) a.angle=this.chase.facing;
     else if(moving&&f.alive){
       const target=Math.atan2(dx,dz);
       a.angle+=Math.atan2(Math.sin(target-a.angle),Math.cos(target-a.angle))*(1-Math.exp(-dt*17));
     }
-    a.root.rotation.set(falling*2.2,a.angle,falling*3);
-    if(falling>0) a.root.scale.setScalar(Math.max(.05,1-Math.max(0,falling-1.1)*1.9));
-    else if(a.root.scale.x!==1) a.root.scale.setScalar(1);
+    a.root.rotation.set(0,a.angle,0);
+    if(a.root.scale.x!==1) a.root.scale.setScalar(1);
     if(next){
       a.rig.rotation.set(0,0,0);
       a.rig.scale.setScalar(1);
@@ -806,6 +899,7 @@ class Arena3D {
       a.rig.scale.set(1+.035*tuck,1-.14*tuck,1+.06*tuck);
       a.rig.position.set(0,pivot*(1-a.rig.scale.y*Math.cos(angle)),-pivot*a.rig.scale.y*Math.sin(angle));
     }
+    this.ragdoll(a,f,frame,step_dt,rag,dx,dz);
     // Dash: lean into the move, stretch a little, and leave a cyan trail behind.
     const dashing=(f.dash_flash??0)/9;
     if(dashing>0 && f.alive){
@@ -826,8 +920,14 @@ class Arena3D {
     } else a.trail.visible=false;
     a.bubble.visible=!!f.shield;
     const pulse=f.pulse??0;
-    a.wave.visible=f.alive&&(pulse>0 || !!f.flash || Boolean(f.dash_flash) || Boolean(f.hit_flash));
-    if(a.wave.visible){
+    const splashing=rag?.sunk!==undefined && frame.now-rag.sunk<650;
+    a.wave.visible=splashing||f.alive&&(pulse>0 || !!f.flash || Boolean(f.dash_flash) || Boolean(f.hit_flash));
+    if(splashing){
+      const s=(frame.now-rag!.sunk!)/650, wave=a.wave.material as T.MeshBasicMaterial;
+      a.wave.position.set(rag!.px,this.molten.position.y+3,rag!.pz);
+      a.wave.scale.setScalar(22+90*Math.sqrt(s));
+      wave.color.setHex(0xff8a2a);wave.opacity=.85*(1-s);
+    } else if(a.wave.visible){
       a.wave.position.set(a.root.position.x,floor+5,a.root.position.z);
       const hit=f.hit_flash??0,dash=f.dash_flash??0;
       const wave=a.wave.material as T.MeshBasicMaterial;
@@ -944,7 +1044,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-17";
+    runtime.src="game.js?v=land-18";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

@@ -11,11 +11,43 @@ fn is_gap(row:i32)->bool{ in_section(row,&[7,16,23]) }
 
 #[derive(serde::Serialize)]
 pub struct Gate {
-    kind:&'static str,
-    z:f32,
-    speed:f32,
-    span:f32,
-    height:f32,
+    pub kind:&'static str,
+    pub z:f32,
+    pub speed:f32,
+    pub span:f32,
+    pub height:f32,
+    // Starting angle and spin-up for laser beams (0 on the race course).
+    #[serde(default)]
+    pub phase:f32,
+    #[serde(default)]
+    pub accel:f32,
+}
+impl Gate{
+    pub fn angle(&self,tick:u32)->f32{ let t=tick as f32; self.phase+self.speed*t+self.accel*t*t }
+}
+
+/// Laser carousel: two beams cross the arena and spin up over time. Jump them.
+pub fn lasers()->Vec<Gate>{
+    vec![
+        Gate{kind:"spin",z:0.,speed:0.022,span:560.,height:22.,phase:0.,accel:0.0000025},
+        Gate{kind:"spin",z:0.,speed:0.022,span:560.,height:22.,phase:std::f32::consts::FRAC_PI_2,accel:0.0000025},
+    ]
+}
+/// Moving walls: one wall at a time sweeps across the arena with a gap to slip through.
+/// Every third wall is low and has no gap: jump it.
+pub fn walls()->Vec<Gate>{ vec![Gate{kind:"wall",z:0.,speed:WALL_PERIOD as f32,span:620.,height:70.,phase:0.,accel:0.}] }
+pub const WALL_PERIOD:u32=210;
+pub struct WallState{pub z:f32,pub dir:f32,pub gap_x:f32,pub gap:f32,pub height:f32}
+/// The same formula runs on the phone, so both sides agree where the wall and its gap are.
+pub fn wall_state(tick:u32,span:f32)->WallState{
+    let pass=tick/WALL_PERIOD;
+    let t=(tick%WALL_PERIOD) as f32/WALL_PERIOD as f32;
+    let dir=if pass%2==0{1.}else{-1.};
+    let z=dir*(-span+2.*span*t);
+    let low=pass%3==2;
+    let gap=if low{0.}else{(170.-pass as f32*8.).max(100.)};
+    let gap_x=((pass as f32)*2.39).sin()*300.;
+    WallState{z,dir,gap_x,gap,height:if low{24.}else{70.}}
 }
 pub fn gates()->Vec<Gate>{
     let base=[
@@ -33,13 +65,19 @@ pub fn gates()->Vec<Gate>{
         let flip=if s%2==1{-1.}else{1.};
         // Sliding walls keep their speed so bots can still time them; spinners get faster.
         base.iter().map(move|&(kind,z,speed,span,height)|Gate{kind,z:z+shift,
-            speed:speed*flip*if kind=="spin"{pace}else{1.},span,height})
+            speed:speed*flip*if kind=="spin"{pace}else{1.},span,height,phase:0.,accel:0.})
     }).collect()
 }
 impl Gate{
-    fn hits(&self,f:&Fighter,tick:u32)->bool{
+    pub fn hits(&self,f:&Fighter,tick:u32)->bool{
+        if self.kind=="wall"{
+            let w=wall_state(tick,self.span);
+            if f.lift>w.height{return false;}
+            let in_gap=w.gap>0. && (f.x-w.gap_x).abs()<w.gap/2.-10.;
+            return (f.y-w.z).abs()<20. && !in_gap;
+        }
         if f.lift>self.height{return false;}
-        let a=tick as f32*self.speed;
+        let a=self.angle(tick);
         let (x,z)=(f.x,f.y-self.z);
         let (along,across)=match self.kind{
             "spin"=>(x*a.cos()+z*a.sin(),z*a.cos()-x*a.sin()),
@@ -93,6 +131,7 @@ impl Match{
     pub fn race(capacity:usize)->Self{
         let mut game=Self::new(capacity);
         game.race=true;
+        game.mode=1;
         game.gates=gates();
         game.tiles=tiles();
         game.wear.clear();
@@ -118,7 +157,7 @@ impl Match{
             if f.y<FINISH-118. || f.y>320. {restore(f);}
         }
         if self.tick>=self.finish_at || self.fighters.iter().all(|p|!p.alive || p.place>0){
-            self.over=true;self.reset_in=150;
+            self.over=true;self.reset_in=60;
         }
     }
 }
