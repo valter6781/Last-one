@@ -363,7 +363,9 @@ class Arena3D {
     }
     this.hall.draw(this.renderer,index,now,dt,finish);
   }
+  lastFrame?:Frame;
   draw(frame:Frame) {
+    this.lastFrame=frame;
     this.resize();
     const {now,tick}=frame;
     const finisher=frame.race && frame.fighters.find(f=>f.id===frame.you && f.place);
@@ -383,7 +385,7 @@ class Arena3D {
     this.scenery.visible=!frame.race;
     // The crater wall stays fixed; floors drop inside it.
     this.scenery.position.y=0;
-    if(frame.race && frame.gates)this.course.update(frame.gates,frame.course,frame.tick-1+frame.alpha);
+    if(frame.race && frame.gates)this.course.update(frame.gates,frame.course,frame.tick-1+frame.alpha,this.camera);
     // On the long course the lava follows the runner.
     this.molten.position.set(0,frame.race?-137:-396,frame.race?(target?.y??0)-600:0);
     this.molten.scale.setScalar(frame.race?4.6:2.35);
@@ -1035,7 +1037,7 @@ function RenderSettings() {
       quality=next;
       setSelected(next);
       try { localStorage.setItem("last-one-quality-v3",next); } catch { /* optional preference */ }
-    }}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+    }}><option value="low">Низкая</option><option value="medium">Средняя</option><option value="high">Высокая</option></select></label>
     <label>Наушники Худи<input type="checkbox" checked={phones} onChange={e=>{
       const show=e.currentTarget.checked;
       setPhones(show);
@@ -1071,7 +1073,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-31";
+    runtime.src="game.js?v=land-34";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

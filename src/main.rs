@@ -126,8 +126,8 @@ mod royale_tests {
         // Standing still does nothing during the opening, then arms the tile with a long warning.
         for _ in 0..WEAR_FROM{g.step();}
         assert!(g.tiles[centre].falls_at>WEAR_FROM+100);
-        for _ in 0..30{g.step();}
-        assert_eq!(g.tiles[centre].falls_at,WEAR_FROM+29+WEAR_FUSE);
+        for _ in 0..WEAR_STAND as u32{g.step();}
+        assert_eq!(g.tiles[centre].falls_at,WEAR_FROM+WEAR_STAND as u32-1+WEAR_FUSE);
         for level in 1..=2 {
             while g.fighters[0].layer<level && g.tick<2000{g.step();}
             assert_eq!(g.fighters[0].layer,level);
@@ -340,6 +340,9 @@ struct Fighter {
     flip: bool,
     #[serde(skip)]
     queued_flip: u8,
+    // Ticks left before standing still starts to wear your tile (after landing on a floor).
+    #[serde(skip)]
+    settle: u8,
     #[serde(serialize_with = "tenth")]
     lift: f32,
     #[serde(skip)]
@@ -394,7 +397,7 @@ impl Fighter {
         let (q, r) = SPAWNS[slot % SPAWNS.len()];
         let (x, y) = tile_center(q, r);
         let elevation = 0.0;
-        Self { id, bot, alive: true, x, y, air: 0, flip:false, queued_flip:0, lift:0., flip_origin:0., elevation,
+        Self { id, bot, alive: true, x, y, air: 0, flip:false, queued_flip:0, settle:0, lift:0., flip_origin:0., elevation,
             layer:0, drop_ticks:0, skill:0,recharge:0,shield:0,flash:0,last_skill:0,last_start:0,drop_to:None,bot_dir:[0.;2],bot_goal:[0.;2],bot_think:0,bot_pause:0,bot_pace:1., place:0, checkpoint:0, cooldown: 0, pulse: 0, velocity: [0.0; 2], slot, input: Input::default(), last_push: 0, last_jump: 0,
             last_dash: 0, facing: [0.0, -1.0], dash_cooldown: 0, dash_flash: 0,
             hit_flash: 0, skin: if bot { ((slot*3+1) as u8) % SKINS } else { 0 },
@@ -440,7 +443,10 @@ fn tile_center(q: i32, r: i32) -> (f32, f32) {
 const RADIUS:i32=7;
 const FIRST_FALL:u32=180;
 // Standing still heats a tile only after the opening, and the warning lasts ~1.8 s.
-const WEAR_FROM:u32=90;
+// Standing still drops your tile only after the opening seconds, and only after you've
+// stood still for a moment (a bit quicker on the lower floors).
+const WEAR_FROM:u32=240;
+const WEAR_STAND:u16=45;
 const WEAR_FUSE:u32=42;
 const SPAWNS:[(i32,i32);20]=[
     (0,2),(2,0),(0,-2),(-2,0),(-2,2),(2,-2),
@@ -463,7 +469,7 @@ fn lava_hex(_large: bool) -> Vec<Tile> {
         let (x, y) = tile_center(q, r);
         let index = index as u32;
         // Outer rings go first; the last tile falls after about 80 s.
-        let falls_at = FIRST_FALL + index * 10 - index.saturating_sub(110) * 4;
+        let falls_at = FIRST_FALL + index * 7 - index.saturating_sub(110) * 2;
         Tile { x, y, layer:0, rel:0, falls_at, height: 0.0 }
     }).collect()
 }
@@ -826,6 +832,8 @@ impl Match {
         let mut pushes = Vec::new();
         // On the course the dash is a Stumble-style dive: short cooldown, works in the air.
         let dive_cd:u16=if self.race{26}else{105};
+        // On the course hopping is no faster than running (no bunny-hopping through it).
+        let air_speed=if self.race{5.6}else{AIR_SPEED};
         for index in 0..self.fighters.len() {
             let fighter = &self.fighters[index];
             if !fighter.alive || fighter.place>0 { continue; }
@@ -848,7 +856,8 @@ impl Match {
                 } else {
                     refuge.map_or(pursuit, |tile| unit(tile.x - fighter.x, tile.y - fighter.y))
                 };
-                (direction, dx.hypot(dy) < 65.0 && (self.tick as u64 + fighter.id * 11) % 17 == 0,
+                // No shoving in the first 8 s of a round, so nobody is knocked off before they've started.
+                (direction, self.tick>=240 && dx.hypot(dy) < 65.0 && (self.tick as u64 + fighter.id * 11) % 17 == 0,
                     !safe_ahead && refuge.is_some() && self.tick % 19 == (fighter.id as u32 % 19))
             } else {
                 (unit(fighter.input.x, fighter.input.y), fighter.input.push != fighter.last_push,
@@ -995,7 +1004,7 @@ impl Match {
             }
             // While lying on your belly after a dive you only steer a little.
             let direction=if dive_cd<105 && fighter.dash_cooldown+14>dive_cd && fighter.air==0 {[direction[0]*0.3,direction[1]*0.3]} else {direction};
-            let speed=if fighter.air>0 {AIR_SPEED} else {5.45};
+            let speed=if fighter.air>0 {air_speed} else {5.45};
             let acceleration = if fighter.air>0 {if direction==[0.0;2] {0.145} else {0.35}} else if direction == [0.0;2] {0.60} else {0.43};
             for axis in 0..2 {
                 fighter.run[axis] += (direction[axis]*speed - fighter.run[axis])*acceleration;
@@ -1041,17 +1050,21 @@ impl Match {
                         fighter.y+=(ty-fighter.y)/n;
                     }
                     fighter.drop_ticks-=1;
-                    if fighter.drop_ticks==0 {fighter.drop_to=None;}
+                    if fighter.drop_ticks==0 {fighter.drop_to=None;fighter.settle=90;}
                     if fighter.drop_ticks>0 {continue;}
                 }
                 if let Some((i,tile)) = self.tiles.iter_mut().enumerate().find(|(_,tile)| tile.layer==fighter.layer && tile.supports(fighter.x, fighter.y, self.tick)) {
                     fighter.elevation = tile.height;
                     // Players get ~0.3 s to jump off a tile that has just gone (their press travels over the network).
                     fighter.grace=if fighter.bot {3} else {HUMAN_GRACE};
-                    // A crowded tile heats faster. Once armed its deadline cannot move.
-                    if self.mode==0 && tile.falls_at > self.tick+WEAR_FUSE && self.tick>=WEAR_FROM {
-                        self.wear[i]+=1;
-                        if self.wear[i]==30-5*tile.layer as u16 {
+                    // Standing still heats your tile (a crowd heats it faster). Running doesn't, and you
+                    // get a few seconds after landing on a floor. Once armed its deadline cannot move.
+                    fighter.settle=fighter.settle.saturating_sub(1);
+                    let still=fighter.run[0].hypot(fighter.run[1])<1.2 && fighter.air==0;
+                    let heat=if still {1} else if self.tick%3==0 {1} else {0};
+                    if self.mode==0 && heat>0 && fighter.settle==0 && tile.falls_at > self.tick+WEAR_FUSE && self.tick>=WEAR_FROM {
+                        self.wear[i]+=heat;
+                        if self.wear[i]>=WEAR_STAND-5*tile.layer as u16 {
                             tile.falls_at=self.tick+WEAR_FUSE;
                             self.breaking.push((i,tile.falls_at));
                         }
@@ -1062,11 +1075,13 @@ impl Match {
                     fighter.layer+=1;fighter.drop_ticks=DROP;
                     // The floor below catches a fighter who falls near one of its tiles.
                     let (layer,tick)=(fighter.layer,self.tick);
-                    fighter.drop_to=self.tiles.iter()
-                        .filter(|t| t.layer==layer && t.falls_at>tick+DROP as u32+20)
+                    // Prefer a tile that will hold for a few seconds after landing; else any that holds.
+                    let pick=|margin:u32| self.tiles.iter()
+                        .filter(|t| t.layer==layer && t.falls_at>tick+DROP as u32+margin)
                         .map(|t| (t.x,t.y,(t.x-fighter.x).hypot(t.y-fighter.y)))
                         .filter(|t| t.2<=84.)
-                        .min_by(|a,b| a.2.total_cmp(&b.2))
+                        .min_by(|a,b| a.2.total_cmp(&b.2));
+                    fighter.drop_to=pick(120).or_else(||pick(20))
                         .map(|(x,y,d)| if d<=30. {(fighter.x,fighter.y)} else {
                             // Land well inside the tile, not on its rim.
                             (x+(fighter.x-x)*18./d, y+(fighter.y-y)*18./d)

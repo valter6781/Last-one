@@ -180,7 +180,7 @@ function predictionStep(x,y){
   if(pred.dive>0){pred.dive--; if(latest?.race && pred.air===0){dir[0]*=.3;dir[1]*=.3;}}
   if(Math.hypot(dir[0],dir[1])>.12){const l=Math.hypot(dir[0],dir[1]);pred.fx=dir[0]/l;pred.fy=dir[1]/l;}
   const inAir=pred.air>0||(me.air||0)>0, idle=dir[0]===0&&dir[1]===0;
-  const speed=inAir?6.85:5.45, acc=inAir?(idle?.145:.35):(idle?.6:.43);
+  const speed=inAir?(latest?.race?5.6:6.85):5.45, acc=inAir?(idle?.145:.35):(idle?.6:.43);
   pred.rx+=(dir[0]*speed-pred.rx)*acc; pred.ry+=(dir[1]*speed-pred.ry)*acc;
   pred.px=pred.x; pred.py=pred.y; pred.plift=pred.lift;
   // Fold server corrections in gradually instead of in visible steps.
@@ -630,7 +630,9 @@ function updateFriends(data){
 // Phones: go full screen and lock landscape on the Play tap (Android). iOS ignores the lock,
 // so a hint asks to rotate the phone.
 function goLandscape(){
-  if(!coarse)return;
+  // Inside the phone shell the shell already handles full screen and rotation; going full screen
+  // from the frame would break the rotation (the menu stayed sideways after a match).
+  if(!coarse || window.parent!==window)return;
   const el=document.documentElement;
   // Full screen only; the phone may be held either way (upright is the usual way).
   if(!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen({navigationUI:"hide"}).catch(()=>{});

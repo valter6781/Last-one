@@ -205,7 +205,8 @@ export class Course {
     }
     this.arch(layout.arch);
   }
-  update(gates:Gate[],layout:Layout|null|undefined,tick:number){
+  private probe=new T.Vector3();
+  update(gates:Gate[],layout:Layout|null|undefined,tick:number,camera?:T.Camera){
     if(!layout)return;
     if(this.built!==layout)this.build(layout,gates);
     for(const m of this.movers){
@@ -218,6 +219,13 @@ export class Course {
         const reach=25+g.span*pinOut(g,tick);
         m.obj.position.x=reach;
         const rod=m.extra![0];rod.scale.y=reach;rod.position.x=reach/2;
+      }
+      // An obstacle right in front of the camera would fill the screen: hide it for that moment.
+      if(camera && (g.kind==="hammer"||g.kind==="pin")){
+        const part=g.kind==="hammer"?m.obj.children[1]:m.obj.parent!.parent!;
+        part.getWorldPosition(this.probe);
+        const target=g.kind==="hammer"?m.obj:m.obj.parent!.parent!;
+        target.visible=this.probe.distanceTo(camera.position)>(g.kind==="hammer"?120:85);
       }
     }
   }
