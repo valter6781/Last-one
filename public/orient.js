@@ -2,7 +2,8 @@
 // Phones held upright with rotation lock: draw the whole game sideways so it is always landscape.
 // Touch handlers use lastOneLocal() to turn screen movement into game movement.
 (()=>{
-  const coarse=matchMedia("(pointer:coarse)").matches;
+  const coarse=matchMedia("(pointer:coarse)").matches || (navigator.maxTouchPoints>0 && Math.min(screen.width,screen.height)<900);
+  if(coarse)document.documentElement.classList.add("phone");
   const tgTop=()=>parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--tg-top"))||0;
   function layout(){
     const main=document.querySelector("main");

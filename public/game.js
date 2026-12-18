@@ -99,7 +99,7 @@ if (["4", "8", "20"].includes(params.get("size"))) capacity.value = params.get("
 let room = initialRoom;
 const isFriends = () => room.startsWith("f-");
 const randomCode = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), n => n.toString(16).padStart(2, "0")).join("");
-const coarse = matchMedia("(pointer:coarse)").matches;
+const coarse = matchMedia("(pointer:coarse)").matches || (navigator.maxTouchPoints>0 && Math.min(screen.width,screen.height)<900);
 
 let socket;
 let you;

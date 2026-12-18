@@ -38,11 +38,11 @@ const WHITE=new T.Color(1,1,1);
 const FALL_VIEW=1900;
 // The next floor down is drawn darker so the floor you stand on reads clearly.
 const BELOW=new T.Color(.34,.3,.42);
-const tier = {low:{dpr:1,embers:18,shadow:0},medium:{dpr:1.35,embers:40,shadow:512},high:{dpr:1.75,embers:70,shadow:1024}};
+const tier = {low:{dpr:1.25,embers:18,shadow:0},medium:{dpr:1.6,embers:36,shadow:1024},high:{dpr:2,embers:70,shadow:2048}};
 let cameraMode:CameraMode="chase";
-let quality:Quality = matchMedia("(pointer:coarse)").matches ? "low" : "medium";
+let quality:Quality = "medium";
 try {
-  const saved = localStorage.getItem("last-one-quality");
+  const saved = localStorage.getItem("last-one-quality-v2");
   const savedCamera=localStorage.getItem("last-one-camera-v2");
   if(savedCamera==="auto" || savedCamera==="wide" || savedCamera==="free") cameraMode=savedCamera;
   if (saved === "low" || saved === "medium" || saved === "high") quality = saved;
@@ -462,7 +462,7 @@ class Arena3D {
       if(this.slowFrames>=2 && quality!=="low"){
         quality=quality==="high"?"medium":"low";
         this.slowFrames=0;
-        try{localStorage.setItem("last-one-quality",quality);}catch{/* optional */}
+        try{localStorage.setItem("last-one-quality-v2",quality);}catch{/* optional */}
         window.dispatchEvent(new CustomEvent("last-one-quality",{detail:quality}));
       }
       this.fpsSince=now;
@@ -595,7 +595,8 @@ class Arena3D {
       this.desiredFocus.set(x,elevation+35,z-24);
       this.goal.set(x,elevation+266+narrow*54+nearRim*42,z+boom);
       const radius=Math.hypot(this.goal.x,this.goal.z);
-      if(radius>670){
+      // Keep the camera inside the crater on the arena; on the long race track it just follows the runner.
+      if(radius>670 && !frame.race){
         this.goal.x*=670/radius;
         this.goal.z*=670/radius;
       }
@@ -854,7 +855,7 @@ function RenderSettings() {
       const next=event.target.value as Quality;
       quality=next;
       setSelected(next);
-      try { localStorage.setItem("last-one-quality",next); } catch { /* optional preference */ }
+      try { localStorage.setItem("last-one-quality-v2",next); } catch { /* optional preference */ }
     }}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
     {cameraSelect()}
     <label>Наушники Худи<input type="checkbox" checked={phones} onChange={e=>{
@@ -886,7 +887,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-1";
+    runtime.src="game.js?v=land-2";
     runtime.addEventListener("load",()=>{
       if(lobby) lobby.disabled=false;
       if(status) status.textContent="";

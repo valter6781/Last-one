@@ -182,13 +182,18 @@ body.friends-lobby .match-controls,body.friends-lobby #pad-zone,body.friends-lob
 #toast{position:absolute;z-index:6;left:50%;top:14%;transform:translateX(-50%);margin:0;padding:8px 14px;border-radius:12px;background:#2c9d5ef0;color:#fff;font-weight:900;pointer-events:none}
 #toast[hidden]{display:none}
 body.telegram #rotate-go{display:none}
-.telegram .in-match main,.telegram.in-match main{padding-top:env(safe-area-inset-top)}
 #toast.bad{background:#c8322cf0}
 /* No accidental zoom on phones */
 html,body{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @media (pointer:coarse){input,select,textarea{font-size:16px!important}}
-body.telegram .match-hud,body.telegram .match-top-actions,body.telegram main>header{margin-top:var(--tg-top,0px)}
-body.telegram #lobby{padding-top:var(--tg-top,0px)}
+/* Telegram full screen: push content below its Close / menu buttons with padding,
+   so the dark HUD gradient still starts at the very top edge. */
+body.telegram.in-match .match-hud{padding-top:calc(max(9px,env(safe-area-inset-top)) + var(--tg-top,0px))}
+body.telegram.in-match .match-top-actions{top:calc(max(9px,env(safe-area-inset-top)) + 40px + var(--tg-top,0px))}
+body.telegram main>header{padding-top:calc(clamp(14px,3vh,32px) + var(--tg-top,0px))!important}
+/* Sideways mode already moves the whole game out from under Telegram's buttons. */
+body.force-landscape main{--tg-top:0px}
+body.telegram:not(.in-match) #lobby{top:var(--tg-top,0px)!important}
 
 /* Sideways game on upright phones */
 body.force-landscape{overflow:hidden}
@@ -244,4 +249,19 @@ body .wr-actions button{min-height:40px;font-size:14px}
 body #friends-start{font-size:17px}
 body #friends-wait{grid-column:2;margin:2px 0}
 body .wr-leave{grid-column:2;margin-top:0;min-height:26px}
+}
+
+/* Phone action buttons: one big jump, push and dash tucked around it */
+@media (pointer:coarse){
+  .in-match .match-controls .actions{position:relative;display:block!important;width:calc(var(--pad-size,1)*196px);height:calc(var(--pad-size,1)*168px);flex:none}
+  .in-match .match-controls .actions button{position:absolute;padding:0!important;min-width:0!important;min-height:0!important;border-radius:50%!important;transform:none!important;font-size:10px!important;line-height:1.05;gap:1px!important;opacity:var(--pad-alpha,1)}
+  .in-match .match-controls .actions button::before{width:22px!important;height:22px!important}
+  .in-match .match-controls .actions #jump{right:0;bottom:0;width:calc(var(--pad-size,1)*104px)!important;height:calc(var(--pad-size,1)*104px)!important;font-size:13px!important;font-weight:900}
+  .in-match .match-controls .actions #jump::before{width:42px!important;height:42px!important}
+  .in-match .match-controls .actions #push{right:calc(var(--pad-size,1)*112px);bottom:calc(var(--pad-size,1)*4px);width:calc(var(--pad-size,1)*62px)!important;height:calc(var(--pad-size,1)*62px)!important}
+  .in-match .match-controls .actions #dash{right:calc(var(--pad-size,1)*8px);bottom:calc(var(--pad-size,1)*112px);width:calc(var(--pad-size,1)*62px)!important;height:calc(var(--pad-size,1)*62px)!important}
+  .in-match .match-controls .actions #skill{right:calc(var(--pad-size,1)*96px);bottom:calc(var(--pad-size,1)*92px);width:calc(var(--pad-size,1)*54px)!important;height:calc(var(--pad-size,1)*54px)!important}
+  .in-match .match-controls .actions button:active:not(:disabled){transform:scale(.93)!important}
+  .right-hand .in-match .match-controls .actions,.in-match.right-hand .match-controls .actions{transform:scaleX(-1)}
+  .in-match.right-hand .match-controls .actions button{transform:scaleX(-1)!important}
 }

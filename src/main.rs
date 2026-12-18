@@ -169,6 +169,10 @@ mod royale_tests {
         assert!(g.tick>0);
         g.over=true;g.reset_in=1;g.step();
         assert!(g.lobby && g.fighters.iter().all(|f|!f.bot));
+        for _ in 0..60{g.step();}
+        assert!(g.lobby,"the room waits for a new Start after a round");
+        g.fighters[0].input.start=2;g.step();
+        assert!(!g.lobby);
     }
     #[test]
     fn host_switches_the_map_in_the_waiting_room(){
@@ -573,6 +577,8 @@ impl Match {
                     fighter.last_push = input.push;
                     fighter.last_jump = input.jump;
                     fighter.last_dash = input.dash;
+                    // The Start press that began this round must not start the next one too.
+                    fighter.last_start = input.start;
                 }
                 if self.race{
                     self.finish_at=course::RACE_TICKS;
