@@ -38,6 +38,16 @@ const WHITE=new T.Color(1,1,1);
 const FALL_VIEW=1900;
 // The next floor down is drawn darker so the floor you stand on reads clearly.
 const BELOW=new T.Color(.34,.3,.42);
+const tint=new T.Color();
+// Warning colour for a tile about to fall: warm orange two seconds before, then a fast red blink.
+function warnColor(left:number,now:number,dim:boolean){
+  if(left>60) return dim?BELOW:WHITE;
+  const k=1-Math.max(0,left)/60;
+  const blink=left<24?(.5+.5*Math.sin(now*.03)):1;
+  tint.setRGB(1+.9*k*blink,1-.55*k,1-.75*k);
+  if(dim) tint.multiply(BELOW);
+  return tint;
+}
 const tier = {low:{dpr:1.25,embers:18,shadow:0},medium:{dpr:1.6,embers:36,shadow:1024},high:{dpr:2,embers:70,shadow:2048}};
 let cameraMode:CameraMode="chase";
 let quality:Quality = "medium";
@@ -402,16 +412,20 @@ class Arena3D {
       if(left>0) this.collapseTimes.delete(key);
       else if(!this.collapseTimes.has(key)) this.collapseTimes.set(key,now);
       const collapsed=this.collapseTimes.get(key);
-      const age=collapsed===undefined?0:(now-collapsed)*.03;
-      if(age>=24) continue;
+      // Slower, longer fall (about 1.5 s) so you can watch the floor go.
+      const age=collapsed===undefined?0:(now-collapsed)*.018;
+      if(age>=28) continue;
       const stage=left<=0?3:left<=13?2:left<=32?1:0;
-      this.tilePose.position.set(tile.x,(tile.height??0)-age*age*.24,tile.y);
-      this.tilePose.rotation.z=age===0?0:Math.sin(tile.x+tile.y)*age*.034;
-      this.tilePose.scale.setScalar(1-age*.016);
+      // Shake just before falling, then tip over while dropping.
+      const shake=left>0&&left<24?Math.sin(now*.06+tile.x)*(24-left)*.06:0;
+      this.tilePose.position.set(tile.x+shake,(tile.height??0)-age*age*.3,tile.y+shake*.6);
+      this.tilePose.rotation.z=age===0?shake*.01:Math.sin(tile.x+tile.y)*age*.05;
+      this.tilePose.rotation.x=age===0?0:Math.cos(tile.x-tile.y)*age*.03;
+      this.tilePose.scale.setScalar(1-age*.012);
       this.tilePose.updateMatrix();
       for(const {mesh,matrix} of this.tileBatches[stage]){
         this.batchMatrix.multiplyMatrices(this.tilePose.matrix,matrix);
-        mesh.setColorAt(mesh.count,depth?BELOW:WHITE);
+        mesh.setColorAt(mesh.count,warnColor(left,now,depth>0));
         mesh.setMatrixAt(mesh.count++,this.batchMatrix);
       }
       if(collapsed!==undefined && age<20 && !depth){
@@ -927,7 +941,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-8";
+    runtime.src="game.js?v=land-9";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

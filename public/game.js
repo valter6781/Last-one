@@ -143,6 +143,32 @@ function movement() {
 }
 // ---- Local prediction: your own fighter reacts at once; the server only nudges it back. ----
 let rtt = 160;
+// ---- Smoothing buffer: draw the world a little in the past and glide between snapshots. ----
+const TICK = 1000/30;
+const shots = [];          // {tick, at, data}
+const offsets = [];        // arrival time minus tick time, for the clock and the jitter
+function remember(data){
+  const now=performance.now();
+  if(shots.length && data.tick<shots[shots.length-1].tick) shots.length=0, offsets.length=0; // new round
+  if(!shots.length || data.tick>shots[shots.length-1].tick){
+    shots.push({tick:data.tick,at:now,data});
+    if(shots.length>40) shots.shift();
+    offsets.push(now-data.tick*TICK);
+    if(offsets.length>90) offsets.shift();
+  }
+}
+function smoothed(now){
+  if(shots.length<2) return null;
+  const base=Math.min(...offsets), spread=Math.max(...offsets)-base;
+  // Wait just long enough to cover this connection's jitter (70–350 ms).
+  const delay=Math.min(350,Math.max(70,spread+40));
+  const t=(now-base-delay)/TICK;
+  let i=shots.length-2;
+  while(i>0 && shots[i].tick>t) i--;
+  const a=shots[i], b=shots[i+1];
+  const alpha=Math.max(0,Math.min(1,(t-a.tick)/Math.max(1,b.tick-a.tick)));
+  return {a:a.data,b:b.data,alpha};
+}
 const pred = {active:false,x:0,y:0,px:0,py:0,rx:0,ry:0,vx:0,vy:0,air:0,fx:0,fy:-1,at:0,dash:0};
 function predictionStep(x,y){
   const me = latest?.fighters?.find(f=>f.id===you);
@@ -164,7 +190,8 @@ function predictionCorrect(me,before){
   if(!pred.active||!me)return;
   // Where the server will have us "now": its last position pushed forward by half the round trip.
   const lag=Math.min(12,Math.max(1,rtt/2/33.3+1));
-  const vx=before?me.x-before.x:0, vy=before?me.y-before.y:0;
+  const steps=before?Math.max(1,(latest?.tick??0)-(previous?.tick??0)):1;
+  const vx=before?(me.x-before.x)/steps:0, vy=before?(me.y-before.y)/steps:0;
   const tx=me.x+vx*lag, ty=me.y+vy*lag;
   const ex=tx-pred.x, ey=ty-pred.y, err=Math.hypot(ex,ey);
   // Pushes, hits and falls come from the server; big gaps snap, small ones blend in.
@@ -401,6 +428,7 @@ byId("lobby").addEventListener("submit", event => {
       previous = latest && data.tick >= latest.tick ? latest : null;
       latest = data;
       receivedAt = performance.now();
+      remember(data);
       predictionCorrect(data.fighters.find(f=>f.id===you), previous?.fighters?.find(f=>f.id===you));
       const player = data.fighters.find(fighter => fighter.id === you);
       if (player && before && !data.race) {
@@ -643,27 +671,32 @@ function draw(now) {
       requestAnimationFrame(draw);
       return;
     }
+    // Everyone else is drawn from the smoothing buffer; countdowns and results use the newest state.
+    const live=!latest.starts_in && !latest.over && !latest.lobby;
+    const smooth=live?smoothed(now):null;
+    let fighters=smooth?smooth.b.fighters:latest.fighters, prev=smooth?smooth.a:previous;
+    const drawAlpha=smooth?smooth.alpha:Math.max(0, Math.min(1, (now - receivedAt) / (1000 / 30)));
+    const drawTick=smooth?Math.round(smooth.a.tick+(smooth.b.tick-smooth.a.tick)*smooth.alpha):latest.tick;
     // Show your own fighter where the prediction says, keeping its speed so the run animation plays.
-    let fighters=latest.fighters, prev=previous;
     if(pred.active && you!==undefined){
       const a=Math.max(0,Math.min(1,(now-pred.at)/(1000/30)));
       const dx=pred.x-pred.px, dy=pred.y-pred.py;
       const sx=pred.px+dx*a, sy=pred.py+dy*a;
-      const alpha=Math.max(0,Math.min(1,(now-receivedAt)/(1000/30)));
+      const alpha=drawAlpha;
       const localLift=pred.air>0?Math.sin(Math.PI*pred.air/24)*66:0;
       const fix=(f,ox,oy)=>f.id===you?{...f,x:ox,y:oy,lift:Math.max(f.lift||0,localLift),air:Math.max(f.air||0,pred.air)}:f;
-      fighters=latest.fighters.map(f=>fix(f,sx-dx*alpha+dx,sy-dy*alpha+dy));
-      if(previous) prev={...previous,fighters:previous.fighters.map(f=>fix(f,sx-dx*alpha,sy-dy*alpha))};
+      fighters=fighters.map(f=>fix(f,sx-dx*alpha+dx,sy-dy*alpha+dy));
+      if(prev) prev={...prev,fighters:prev.fighters.map(f=>fix(f,sx-dx*alpha,sy-dy*alpha))};
     }
     arena3D.draw({
       tiles: latest.tiles,gates,finish,race:latest.race,capacity:latest.capacity,
       fighters,
-      tick: latest.tick,
+      tick: drawTick,
       winner: latest.winner,
       over: latest.over,
       previous: prev,
       you,
-      alpha: Math.max(0, Math.min(1, (now - receivedAt) / (1000 / 30))),
+      alpha: drawAlpha,
       now
     });
     requestAnimationFrame(draw);

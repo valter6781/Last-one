@@ -236,15 +236,25 @@ struct Input {
 #[derive(Serialize)]
 struct Fighter {
     id: u64,
+    #[serde(skip_serializing_if = "is_default")]
     bot: bool,
+    #[serde(skip_serializing_if = "is_default")]
     alive: bool,
+    #[serde(serialize_with = "tenth")]
     x: f32,
+    #[serde(serialize_with = "tenth")]
     y: f32,
+    #[serde(skip_serializing_if = "is_default")]
     layer:u8,
+    #[serde(skip_serializing_if = "is_default")]
     drop_ticks:u8,
+    #[serde(skip_serializing_if = "is_default")]
     skill:u8,
+    #[serde(skip_serializing_if = "is_default")]
     recharge:u16,
+    #[serde(skip_serializing_if = "is_default")]
     shield:u8,
+    #[serde(skip_serializing_if = "is_default")]
     flash:u8,
     #[serde(skip)]
     last_skill:u32,
@@ -263,17 +273,27 @@ struct Fighter {
     bot_pause:u8,
     #[serde(skip)]
     bot_pace:f32,
+    #[serde(skip_serializing_if = "is_default")]
     place:usize,
+    #[serde(skip_serializing_if = "is_default")]
     checkpoint:i32,
+    #[serde(skip_serializing_if = "is_default")]
     cooldown: u16,
+    #[serde(skip_serializing_if = "is_default")]
     air: u8,
+    #[serde(skip_serializing_if = "is_default")]
     flip: bool,
+    #[serde(serialize_with = "tenth")]
     lift: f32,
     #[serde(skip)]
     flip_origin:f32,
+    #[serde(serialize_with = "tenth")]
     elevation: f32,
+    #[serde(skip_serializing_if = "is_default")]
     dash_cooldown: u16,
+    #[serde(skip_serializing_if = "is_default")]
     dash_flash: u8,
+    #[serde(skip_serializing_if = "is_default")]
     hit_flash: u8,
     skin: u8,
     name: String,
@@ -282,6 +302,7 @@ struct Fighter {
     grace: u8,
     #[serde(skip)]
     run: [f32;2],
+    #[serde(skip_serializing_if = "is_default")]
     pulse: u8,
     #[serde(skip)]
     velocity: [f32; 2],
@@ -298,6 +319,10 @@ struct Fighter {
     #[serde(skip)]
     facing: [f32; 2],
 }
+
+// Smaller snapshots for slow phones: zero/false fields are left out, positions rounded to 0.1.
+fn is_default<T: Default + PartialEq>(v: &T) -> bool { *v == T::default() }
+fn tenth<S: serde::Serializer>(v: &f32, s: S) -> Result<S::Ok, S::Error> { s.serialize_f32((v * 10.0).round() / 10.0) }
 
 const NAMES: [&str;20] = ["Nova","Boba","LuckyCat","Mochi","Sky","Rin","Satoshi","Echo","Zika","Tobi","Fox","Nyx","Milo","Juno","Storm","Niko","Kira","DeGen","Pixel","Luna"];
 const FLAGS: [&str;12] = ["UA","PL","JP","DE","FR","IT","NL","CA","US","GB","BR","ES"];
@@ -388,8 +413,8 @@ const NEVER:u32=u32::MAX;
 // Public rooms: 20 s to gather players before the first round, 12 s between rounds.
 const PUBLIC_WAIT:u16=600;
 const PUBLIC_NEXT:u16=360;
-// A readable fall to the next floor (about 0.8 s).
-const DROP:u8=24;
+// A readable fall to the next floor (about 1 s).
+const DROP:u8=30;
 fn arena(large:bool)->Vec<Tile>{
     let mut all=lava_hex(large);
     for level in 1..=2 {
@@ -1098,8 +1123,10 @@ async fn main() {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs_f64(1.0 / 30.0));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut frame=0u64;
         loop {
             interval.tick().await;
+            frame+=1;
             let mut state=simulation.lock().unwrap();
             let Lobby{rooms,season,..}=&mut *state;
             for room in rooms.values_mut() {
@@ -1108,8 +1135,11 @@ async fn main() {
                     room.map_rev=room.game.map_rev;
                     room.maps.send_replace(room.game.map_json());
                 }
-                if let Ok(snapshot) = serde_json::to_string(&room.game) {
-                    room.updates.send_replace(snapshot);
+                // Phones interpolate between snapshots, so 15 a second is plenty and halves the traffic.
+                if frame%2==0 {
+                    if let Ok(snapshot) = serde_json::to_string(&room.game) {
+                        room.updates.send_replace(snapshot);
+                    }
                 }
             }
         }
