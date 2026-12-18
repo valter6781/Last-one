@@ -115,7 +115,8 @@ export class ChaseCamera {
       }else{
         const gain=e.pointerType==="touch"?this.touchSpeed:1;
         const width=clamp(canvas.clientWidth,360,940)/gain;
-        this.turn((e.clientX-p.x)*Math.PI*1.55/width,(e.clientY-p.y)*1.5*gain/Math.max(canvas.clientHeight,330));
+        const [dx,dy]=(window as any).lastOneLocal?.(e.clientX-p.x,e.clientY-p.y)??[e.clientX-p.x,e.clientY-p.y];
+        this.turn(dx*Math.PI*1.55/width,dy*1.5*gain/Math.max(canvas.clientHeight,330));
       }
       p.x=e.clientX;p.y=e.clientY;
     },{signal});

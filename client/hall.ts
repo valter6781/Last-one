@@ -36,11 +36,12 @@ export class ChampionHall {
     this.camera.position.set(0,26,200);
     this.camera.lookAt(0,0,0);
     const stage=document.getElementById("hero-turn")!;
-    stage.onpointerdown=e=>{this.drag=e.clientX;stage.setPointerCapture(e.pointerId);};
+    const along=(e:PointerEvent)=>(window as any).lastOneRotated?.()?e.clientY:e.clientX;
+    stage.onpointerdown=e=>{this.drag=along(e);stage.setPointerCapture(e.pointerId);};
     stage.onpointermove=e=>{
       if(this.drag===undefined)return;
-      this.yaw+=(e.clientX-this.drag)*.014;
-      this.drag=e.clientX;
+      this.yaw+=(along(e)-this.drag)*.014;
+      this.drag=along(e);
     };
     stage.onlostpointercapture=()=>{this.drag=undefined;};
   }

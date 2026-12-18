@@ -1,8 +1,13 @@
 use super::{tile_center, Fighter, Tile, Match, unit};
 
-pub const FINISH:f32=-1764.;
-const CHECKS:[i32;3]=[9,18,25];
-const GAPS:[i32;3]=[7,16,23];
+// The course is five 28-row sections in a row (about five times the first version).
+pub const SECTIONS:i32=5;
+const SECTION:i32=28;
+pub const FINISH:f32=-63.*(SECTION*SECTIONS) as f32;
+pub const RACE_TICKS:u32=9000;
+fn in_section(row:i32,list:&[i32])->bool{ row>0 && list.contains(&row.rem_euclid(SECTION)) && row<SECTION*SECTIONS }
+fn checkpoint_rows()->impl Iterator<Item=i32>{ (0..SECTIONS).flat_map(|s|[9,18,25].map(|r|r+s*SECTION)) }
+fn is_gap(row:i32)->bool{ in_section(row,&[7,16,23]) }
 
 #[derive(serde::Serialize)]
 pub struct Gate {
@@ -13,14 +18,23 @@ pub struct Gate {
     height:f32,
 }
 pub fn gates()->Vec<Gate>{
-    vec![
-        Gate{kind:"bar",z:-220.,speed:0.,span:258.,height:24.},
-        Gate{kind:"slide",z:-675.,speed:0.053,span:83.,height:61.},
-        Gate{kind:"spin",z:-830.,speed:0.055,span:180.,height:26.},
-        Gate{kind:"slide",z:-1220.,speed:-0.063,span:103.,height:57.},
-        Gate{kind:"bar",z:-1340.,speed:0.,span:226.,height:31.},
-        Gate{kind:"spin",z:-1620.,speed:-0.067,span:204.,height:28.},
-    ]
+    let base=[
+        ("bar",-220.,0.,258.,24.),
+        ("slide",-675.,0.053,83.,61.),
+        ("spin",-830.,0.055,180.,26.),
+        ("slide",-1220.,-0.063,103.,57.),
+        ("bar",-1340.,0.,226.,31.),
+        ("spin",-1620.,-0.067,204.,28.),
+    ];
+    // Each later section repeats the obstacles a little faster and mirrored.
+    (0..SECTIONS).flat_map(|s|{
+        let shift=-63.*(SECTION*s) as f32;
+        let pace=1.+0.12*s as f32;
+        let flip=if s%2==1{-1.}else{1.};
+        // Sliding walls keep their speed so bots can still time them; spinners get faster.
+        base.iter().map(move|&(kind,z,speed,span,height)|Gate{kind,z:z+shift,
+            speed:speed*flip*if kind=="spin"{pace}else{1.},span,height})
+    }).collect()
 }
 impl Gate{
     fn hits(&self,f:&Fighter,tick:u32)->bool{
@@ -37,9 +51,10 @@ impl Gate{
 }
 pub fn tiles()->Vec<Tile>{
     let mut tiles=Vec::new();
-    for row in -5i32..=30 {
-        if GAPS.contains(&row){continue;}
-        let width=if (11..=14).contains(&row) || (20..=22).contains(&row){2}else{3};
+    for row in -5i32..=SECTION*SECTIONS+2 {
+        if is_gap(row){continue;}
+        let local=row.rem_euclid(SECTION);
+        let width=if row>0 && ((11..=14).contains(&local) || (20..=22).contains(&local)){2}else{3};
         for lane in -width..=width {
             let (x,y)=tile_center(lane+(row+1).div_euclid(2),-row);
             tiles.push(Tile{x,y,height:0.,layer:0,rel:0,falls_at:u32::MAX});
@@ -68,7 +83,8 @@ pub fn steer(f:&Fighter, tick:u32, gates:&[Gate])->([f32;2],bool,bool){
         }
         if (34.0..64.0).contains(&d) && g.kind!="slide"{jump=true;}
     }
-    if GAPS.iter().any(|row|(51.0..77.0).contains(&(f.y+*row as f32*63.))){jump=true;target=f.x;}
+    let ahead=((-f.y-51.)/63.).ceil() as i32;
+    if (ahead..=ahead+1).any(|row|is_gap(row) && (51.0..77.0).contains(&(f.y+row as f32*63.))){jump=true;target=f.x;}
     let mut direction=unit((target-f.x)*0.027,-1.);
     for v in &mut direction {*v*=0.61+0.042*(f.slot%6) as f32;}
     (direction,false,jump && f.air==0)
@@ -92,12 +108,12 @@ impl Match{
             if f.air==0 {
                 if self.tiles.iter().any(|t|t.supports(f.x,f.y,self.tick)){
                     f.grace=3;
-                    for &r in &CHECKS{if f.y<=-63.*r as f32 {f.checkpoint=f.checkpoint.max(r);}}
+                    for r in checkpoint_rows(){if f.y<=-63.*r as f32 {f.checkpoint=f.checkpoint.max(r);}}
                 }else if f.grace>0{f.grace-=1;}else{restore(f);}
             }
             if f.y<=FINISH && f.x.abs()<=245.{
                 place+=1;f.place=place;f.air=0;f.lift=0.;f.flip=false;f.pulse=0;f.dash_flash=0;
-                if self.winner.is_none(){self.winner=Some(f.id);self.finish_at=self.tick+750;}
+                if self.winner.is_none(){self.winner=Some(f.id);self.finish_at=(self.tick+750).min(self.finish_at);}
             }
             if f.y<FINISH-118. || f.y>320. {restore(f);}
         }
@@ -136,7 +152,7 @@ mod tests {
     #[test]
     fn bots_can_finish(){
         let mut g=Match::race(8);
-        for _ in 0..3000{g.step();if g.over{break;}}
+        for _ in 0..(RACE_TICKS+400){g.step();if g.over{break;}}
         assert!(g.over && g.winner.is_some());
     }
 }

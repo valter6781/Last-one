@@ -12,11 +12,12 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="apple-touch-icon" href="/art/logo.png">
 <title>LAST ONE</title>
-<link rel="stylesheet" href="style.css?v=friends-2">
-<script type="module" src="scene.js?v=friends-2"></script>
+<link rel="stylesheet" href="style.css?v=land-1">
+<script type="module" src="scene.js?v=land-1"></script>
 <link rel="stylesheet" href="/hall.css?v=4">
-<link rel="stylesheet" href="/season.css?v=friends-2">
-<script defer src="/season.js?v=friends-1"></script>
+<link rel="stylesheet" href="/season.css?v=land-1">
+<script defer src="/orient.js?v=land-1"></script>
+<script defer src="/season.js?v=land-1"></script>
 </head>
 <body>
 <main>
@@ -109,6 +110,10 @@
       <div class="wr-card">
         <h2>Комната ожидания</h2>
         <small id="friends-title"></small>
+        <div id="map-pick" role="radiogroup" aria-label="Карта">
+          <button type="button" data-map="1"><img src="/art/map-lava-hex.png" alt=""><b>Три этажа</b><small>Выживание на рушащихся плитах</small></button>
+          <button type="button" data-map="2"><span class="race-icon" aria-hidden="true">🏁</span><b>Полоса препятствий</b><small>Забег до финиша</small></button>
+        </div>
         <ul id="friends-list"></ul>
         <p class="hint" id="friends-hint">Отправь ссылку друзьям. Ботов нет, играете только вы.</p>
         <div class="wr-actions">

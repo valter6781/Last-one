@@ -127,7 +127,7 @@ class Arena3D {
   constructor(private readonly canvas:HTMLCanvasElement,private readonly art:ArenaAssets) {
     this.renderer=new T.WebGLRenderer({canvas,antialias:quality!=="low",alpha:true,powerPreference:"high-performance"});
     this.tileBatches=art.tiles.map(model=>parts(model.scene).map(part=>{
-      const mesh=new T.InstancedMesh(part.mesh.geometry,part.mesh.material,651);
+      const mesh=new T.InstancedMesh(part.mesh.geometry,part.mesh.material,1100);
       mesh.count=0;
       mesh.frustumCulled=false;
       mesh.castShadow=true;
@@ -344,7 +344,8 @@ class Arena3D {
     // The crater wall stays fixed; floors drop inside it.
     this.scenery.position.y=0;
     if(frame.race && frame.gates)this.course.update(frame.gates,frame.finish??-1764,frame.tick-1+frame.alpha);
-    this.molten.position.set(0,frame.race?-137:-396,frame.race?-820:0);
+    // On the long course the lava follows the runner.
+    this.molten.position.set(0,frame.race?-137:-396,frame.race?(target?.y??0)-600:0);
     this.molten.scale.setScalar(frame.race?4.6:large?2.75:1.45);
     this.uplight.position.set(target?.x??0,floor-32,(target?.y??0)+125);
     this.key.target.position.set(target?.x??0,floor,target?.y??0);
@@ -378,6 +379,8 @@ class Arena3D {
       // Show the current floor and only the one directly beneath it.
       const depth=(tile.layer??0)-this.layer;
       if(depth<0 || depth>1) continue;
+      // Long race track: draw only the stretch around the runner.
+      if(frame.race && Math.abs(tile.y-(target?.y??0))>1100) continue;
       const key=tile.layer+"/"+Math.round(tile.x*10)+"/"+Math.round(tile.y*10);
       const left=tile.falls_at-tick;
       if(left>0) this.collapseTimes.delete(key);
@@ -883,7 +886,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=friends-2";
+    runtime.src="game.js?v=land-1";
     runtime.addEventListener("load",()=>{
       if(lobby) lobby.disabled=false;
       if(status) status.textContent="";

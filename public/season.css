@@ -189,3 +189,24 @@ html,body{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adju
 @media (pointer:coarse){input,select,textarea{font-size:16px!important}}
 body.telegram .match-hud,body.telegram .match-top-actions,body.telegram main>header{margin-top:var(--tg-top,0px)}
 body.telegram #lobby{padding-top:var(--tg-top,0px)}
+
+/* Sideways game on upright phones */
+body.force-landscape{overflow:hidden}
+body.force-landscape main{position:fixed!important;left:0;margin:0!important;max-width:none!important;padding:0;transform-origin:top left;transform:rotate(90deg) translateY(-100%);overflow:hidden}
+body.force-landscape dialog[open]{transform:rotate(90deg);max-height:88vw!important;max-width:min(560px,88vh)!important;width:min(560px,88vh)!important}
+body.force-landscape #friends-panel,body.force-landscape #toast,body.force-landscape #pad-zone{position:absolute}
+/* Status text sits low between the joystick and the buttons, never on top of the score pills */
+@media (pointer:coarse){
+  .in-match #match-status:not([hidden]){top:auto;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 8px);max-width:min(44%,360px);font-size:12px;padding:5px 9px}
+  .in-match #countdown{top:42%}
+}
+/* Map picker in the waiting room */
+#map-pick{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 2px}
+#map-pick button{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:8px;align-items:center;text-align:left;padding:7px 9px;border-radius:12px;border:1px solid #7a63cf;background:#241858;color:#fff;min-height:0}
+#map-pick button img,#map-pick .race-icon{grid-row:span 2;width:44px;height:44px;border-radius:9px;object-fit:cover;display:grid;place-items:center;font-size:28px;background:#3a2a80}
+#map-pick b{font-size:14px}
+#map-pick small{font-size:11px;color:#cfc3ff}
+#map-pick button[aria-pressed=true]{border-color:#ffd75a;background:#3a2a10;box-shadow:0 0 0 2px #ffd75a55}
+#map-pick button:disabled{opacity:1;cursor:default}
+#map-pick button:disabled:not([aria-pressed=true]){opacity:.45}
+@media (max-height:480px){#map-pick{margin:6px 0 0}#map-pick button img,#map-pick .race-icon{width:34px;height:34px;font-size:22px}}

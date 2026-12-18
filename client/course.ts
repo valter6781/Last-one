@@ -21,7 +21,10 @@ export class Course {
   }
   private build(gates:Gate[],finish:number){
     const ink=0x141646,cream=0xfffcea,mint=0x28ffdf,gold=0xffb509;
-    for(const z of [-43,-567,-1134,-1575,finish]){
+    // The course repeats one 28-row section (1764 units) several times.
+    const sections=Math.max(1,Math.round(-finish/1764));
+    const each=(list:number[],step:number)=>Array.from({length:sections},(_,s)=>list.map(v=>v+s*step)).flat();
+    for(const z of [-43,...each([-567,-1134,-1575],-1764),finish]){
       const end=z===finish;
       const col=end?gold:mint;
       this.block(0,2.1,z,432,1,6,col);
@@ -43,11 +46,11 @@ export class Course {
           if((x+k)%2)this.block((x-13.5)*16,126+k*16,z+8,16,16,2,cream);
       }
     }
-    for(const row of [1.35,5.7,9.5,14.55,18.4,21.65,26.6]){
+    for(const row of each([1.35,5.7,9.5,14.55,18.4,21.65,26.6],28)){
       for(const s of [-1,1])for(const lane of [-1,0,1])for(const k of [0,1])
         this.block(lane*111+s*9,2.1,-row*63+k*12,24,1,5,k?0x63eaff:cream,-s*.6);
     }
-    for(const row of [7,16,23])for(const s of [-1,1])
+    for(const row of each([7,16,23],28))for(const s of [-1,1])
       this.block(0,1,-63*row+s*39,315,1.7,4,gold);
     this.batch(this.root);
     for(const gate of gates){

@@ -75,7 +75,8 @@ if (tg) {
     document.documentElement.style.setProperty("--tg-top",top+"px");
   };
   inset();
-  tg.onEvent?.("safeAreaChanged",inset);tg.onEvent?.("contentSafeAreaChanged",inset);tg.onEvent?.("fullscreenChanged",inset);
+  window.lastOneLayout?.();
+  tg.onEvent?.("safeAreaChanged",()=>{inset();window.lastOneLayout?.();});tg.onEvent?.("contentSafeAreaChanged",inset);tg.onEvent?.("fullscreenChanged",inset);
   const start = tg.initDataUnsafe?.start_param || "";
   const [code, size, race] = start.split("_");
   if (/^f-[a-z0-9]{1,20}$/i.test(code || "") && !params.get("room")) {
@@ -107,6 +108,7 @@ let previous;
 let receivedAt = 0;
 let skillCount=0;
 let startCount=0;
+let mapChoice=0;
 let pushCount = 0;
 let jumpCount = 0;
 let dashCount = 0;
@@ -135,7 +137,7 @@ function movement() {
 function sendInput() {
   if (socket?.readyState !== WebSocket.OPEN || socket.bufferedAmount > 1024) return;
   const [x,y] = movement();
-  socket.send(JSON.stringify({x,y,skill:skillCount,push:pushCount,jump:jumpCount,dash:dashCount,start:startCount}));
+  socket.send(JSON.stringify({x,y,skill:skillCount,push:pushCount,jump:jumpCount,dash:dashCount,start:startCount,map:mapChoice}));
 }
 const prefsKey="last-one-touch-v3";
 const zone=byId("pad-zone");
@@ -194,8 +196,8 @@ byId("match-settings").onclick=()=>{resetControls();byId("options").showModal();
 function updateTouch(event) {
   const rect=stick.getBoundingClientRect();
   const radius=Math.max(1,(rect.width-knob.offsetWidth)/2);
-  const x=event.clientX-(origin?.x??(rect.left+rect.width/2));
-  const y=event.clientY-(origin?.y??(rect.top+rect.height/2));
+  const [x,y]=window.lastOneLocal?.(event.clientX-(origin?.x??(rect.left+rect.width/2)),event.clientY-(origin?.y??(rect.top+rect.height/2)))
+    ??[event.clientX-(origin?.x??(rect.left+rect.width/2)),event.clientY-(origin?.y??(rect.top+rect.height/2))];
   const length=Math.hypot(x,y);
   if(prefs.mode==="arrows"){
     const angle=Math.round(Math.atan2(y,x)*4/Math.PI)*Math.PI/4;
@@ -229,7 +231,8 @@ for(const el of [stick,zone]){
     if(prefs.mode==="float"){
       const r=stick.getBoundingClientRect();
       origin={x:event.clientX,y:event.clientY};
-      stick.style.transform="translate("+(origin.x-r.left-r.width/2)+"px,"+(origin.y-r.top-r.height/2)+"px)";
+      const [ox,oy]=window.lastOneLocal?.(origin.x-r.left-r.width/2,origin.y-r.top-r.height/2)??[origin.x-r.left-r.width/2,origin.y-r.top-r.height/2];
+      stick.style.transform="translate("+ox+"px,"+oy+"px)";
     }
     updateTouch(event);
   });
@@ -301,6 +304,7 @@ async function shareInvite(button){
 }
 byId("friends-share").addEventListener("click",e=>shareInvite(e.currentTarget));
 byId("friends-start").addEventListener("click",()=>{startCount++;sendInput();});
+document.querySelectorAll("#map-pick [data-map]").forEach(b=>b.addEventListener("click",()=>{mapChoice=Number(b.dataset.map);sendInput();}));
 // "Друзья" in the menu opens a private room right away; the host presses Start when everyone is in.
 byId("invite").addEventListener("click", () => {
   if(socket && socket.readyState < WebSocket.CLOSING) return;
@@ -316,7 +320,7 @@ byId("lobby").addEventListener("submit", event => {
   latest = previous = undefined;
 
   you = undefined;
-  skillCount = pushCount = jumpCount = dashCount = startCount = 0;
+  skillCount = pushCount = jumpCount = dashCount = startCount = mapChoice = 0;
   seenFriends = 0;
   roomTiles = [];
   leaving = false;
@@ -327,7 +331,7 @@ byId("lobby").addEventListener("submit", event => {
   byId("lobby").querySelector("button[type=submit]").disabled = true;
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const profileData=new URLSearchParams({...profile(),skin:String(skin),guest:localStorage.getItem("last-one-player")||""});
-  socket = new WebSocket(`${protocol}//${location.host}/ws/${capacity.value}/${mode.value==="race"?"run-"+room.slice(0,20):room}?${profileData}`);
+  socket = new WebSocket(`${protocol}//${location.host}/ws/${capacity.value}/${mode.value==="race"&&!isFriends()?"run-"+room.slice(0,20):room}?${profileData}`);
   let serverError = "";
   socket.addEventListener("message", event => {
     const data = JSON.parse(event.data);
@@ -467,10 +471,17 @@ function updateFriends(data){
     list.replaceChildren(...cards);
   }
   byId("friends-hint").textContent=people.length<2?"Отправь ссылку друзьям. Как только кто-то зайдёт, он появится здесь.":"Ботов нет, играете только вы. Можно звать ещё.";
+  // Map picker: the host chooses, everyone sees the current map.
+  const race=Boolean(data.race);
+  if(mode.value!==(race?"race":"survive")){mode.value=race?"race":"survive";selectMode();}
+  document.querySelectorAll("#map-pick [data-map]").forEach(b=>{
+    b.setAttribute("aria-pressed",String((b.dataset.map==="2")===race));
+    b.disabled=!host;
+  });
   const start=byId("friends-start");
   start.hidden=!host;
   byId("friends-wait").hidden=host;
-  byId("friends-title").textContent=(mode.value==="race"?"Забег":"Три этажа")+" · в комнате "+names.length+" из "+data.capacity;
+  byId("friends-title").textContent="Игроков: "+names.length+" из "+data.capacity+(host?" · выбери карту и жми «Старт»":"");
 }
 // Phones: go full screen and lock landscape on the Play tap (Android). iOS ignores the lock,
 // so a hint asks to rotate the phone.

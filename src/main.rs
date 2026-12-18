@@ -171,6 +171,19 @@ mod royale_tests {
         assert!(g.lobby && g.fighters.iter().all(|f|!f.bot));
     }
     #[test]
+    fn host_switches_the_map_in_the_waiting_room(){
+        let mut g=Match::new(8).friends();
+        g.fighters.push(Fighter::new(100,false,0,false));
+        g.fighters.push(Fighter::new(101,false,1,false));
+        g.fighters[1].input.map=2;g.step();
+        assert!(!g.race,"guests cannot change the map");
+        g.fighters[0].input.map=2;g.step();
+        assert!(g.race && g.map_rev==1 && g.tiles.len()>500);
+        g.fighters[0].input.map=1;g.step();
+        assert!(!g.race && g.map_rev==2 && g.tiles.iter().all(|t|t.layer<3));
+        assert!(g.lobby);
+    }
+    #[test]
     fn profile_survives_a_new_round(){
         let mut g=duel();
         g.fighters[0].name=nickname("Бегун<script>");
@@ -193,6 +206,9 @@ struct Input {
     skill:u32,
     #[serde(default)]
     start:u32,
+    // Host's map choice in a friends room: 1 = three floors, 2 = obstacle course.
+    #[serde(default)]
+    map:u32,
 }
 
 #[derive(Serialize)]
@@ -392,6 +408,8 @@ struct Match {
     friends:bool,
     lobby:bool,
     host:Option<u64>,
+    #[serde(skip)]
+    map_rev:u32,
 }
 
 fn unit(x: f32, y: f32) -> [f32; 2] {
@@ -480,9 +498,9 @@ impl Match {
         let large = capacity == LARGE_CAPACITY;
         let bots = if capacity == 4 { 2 } else { 3 };
         let tiles=arena(large);
-        Self {race:false,gates:vec![],finish_at:2700, fighters: (0..bots).map(|slot| Fighter::new(slot as u64, true, slot, large)).collect(), wear:vec![0;tiles.len()], tiles,breaking:vec![],
+        Self {race:false,gates:vec![],finish_at:course::RACE_TICKS, fighters: (0..bots).map(|slot| Fighter::new(slot as u64, true, slot, large)).collect(), wear:vec![0;tiles.len()], tiles,breaking:vec![],
             tick: 0, winner: None, over: false, capacity, reset_in: 0, starts_in: 180,
-            floors:[Some(0),None,None], friends:false, lobby:false, host:None }
+            floors:[Some(0),None,None], friends:false, lobby:false, host:None, map_rev:0 }
     }
 
     fn friends(mut self) -> Self {
@@ -490,6 +508,35 @@ impl Match {
         self.lobby=true;
         self.fighters.clear();
         self
+    }
+
+    /// Switch a waiting friends room between the three floors and the obstacle course.
+    fn set_race(&mut self, race:bool) {
+        if self.race==race { return; }
+        let large=self.capacity==LARGE_CAPACITY;
+        self.race=race;
+        self.map_rev+=1;
+        self.breaking.clear();
+        self.floors=[Some(0),None,None];
+        self.finish_at=course::RACE_TICKS;
+        if race {
+            self.gates=course::gates();
+            self.tiles=course::tiles();
+            self.wear.clear();
+            self.fighters.iter_mut().for_each(course::start);
+        } else {
+            self.gates.clear();
+            self.tiles=arena(large);
+            self.wear=vec![0;self.tiles.len()];
+            for f in &mut self.fighters {
+                let spawn=Fighter::new(f.id,f.bot,f.slot,large);
+                (f.x,f.y,f.elevation,f.layer)=(spawn.x,spawn.y,spawn.elevation,0);
+            }
+        }
+    }
+
+    fn map_json(&self)->Arc<str> {
+        Arc::from(serde_json::json!({"tiles":self.tiles,"gates":self.gates,"finish":course::FINISH}).to_string())
     }
 
     fn activate_floor(&mut self, layer:u8) {
@@ -528,7 +575,7 @@ impl Match {
                     fighter.last_dash = input.dash;
                 }
                 if self.race{
-                    self.finish_at=2700;
+                    self.finish_at=course::RACE_TICKS;
                     self.fighters.iter_mut().for_each(course::start);
                 }else{self.tiles=arena(self.capacity==LARGE_CAPACITY);}
                 self.wear.fill(0);
@@ -553,6 +600,9 @@ impl Match {
         if self.lobby {
             let host=self.host;
             let mut go=false;
+            if let Some(choice)=self.fighters.iter().find(|f| Some(f.id)==host).map(|f| f.input.map) {
+                if choice==1 || choice==2 { self.set_race(choice==2); }
+            }
             for fighter in &mut self.fighters {
                 if self.race {course::start(fighter);}
                 if Some(fighter.id)==host && fighter.input.start!=fighter.last_start { go=true; }
@@ -768,7 +818,8 @@ impl Match {
 struct Room {
     game: Match,
     updates: watch::Sender<String>,
-    map: Arc<str>,
+    maps: watch::Sender<Arc<str>>,
+    map_rev: u32,
 }
 
 #[derive(Default)]
@@ -821,8 +872,8 @@ async fn play(mut socket: WebSocket, lobby: Shared, capacity: usize, code: Strin
         let room = lobby.rooms.entry(key.clone()).or_insert_with(|| {
             let mut game = if code.starts_with("run-"){ Match::race(capacity) }else{Match::new(capacity)};
             if code.starts_with("f-") || code.starts_with("run-f-") { game=game.friends(); }
-            let map = Arc::from(serde_json::json!({"tiles":game.tiles,"gates":game.gates,"finish":course::FINISH}).to_string());
-            Room { game, updates: watch::channel(String::new()).0, map }
+            let map = game.map_json();
+            Room { map_rev: game.map_rev, game, updates: watch::channel(String::new()).0, maps: watch::channel(map).0 }
         });
         let slot = room.game.free_slot().or_else(|| {
 
@@ -842,17 +893,18 @@ async fn play(mut socket: WebSocket, lobby: Shared, capacity: usize, code: Strin
             fighter.flag=if FLAGS.contains(&profile.flag.as_str()) { profile.flag } else { "XX".into() };
             fighter.alive = room.game.starts_in > 0;
             room.game.fighters.push(fighter);
-            let admission=(id,room.updates.subscribe(),Arc::clone(&room.map));
+            let admission=(id,room.updates.subscribe(),room.maps.subscribe());
             if season::Season::valid(&profile.guest){lobby.season.guests.insert(id,profile.guest);}
             Some(admission)
         } else {
             None
         }
     };
-    let Some((id, mut updates, map)) = admission else {
+    let Some((id, mut updates, mut maps)) = admission else {
         let _ = socket.send(Message::Text(r#"{"error":"Комната заполнена"}"#.into())).await;
         return;
     };
+    let map = maps.borrow_and_update().clone();
     if socket.send(Message::Text(format!(r#"{{"you":{id}}}"#).into())).await.is_ok()
         && socket.send(Message::Text(map.as_ref().into())).await.is_ok() {
         loop {
@@ -868,7 +920,7 @@ async fn play(mut socket: WebSocket, lobby: Shared, capacity: usize, code: Strin
                                     y: input.y.clamp(-1.0, 1.0),
                                     push: input.push,
                                     jump: input.jump,
-                                    dash: input.dash,skill:input.skill,start:input.start,
+                                    dash: input.dash,skill:input.skill,start:input.start,map:input.map,
                                 };
                             }
                         }
@@ -876,6 +928,12 @@ async fn play(mut socket: WebSocket, lobby: Shared, capacity: usize, code: Strin
                     Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
                     _ => {}
                 },
+                changed = maps.changed() => {
+                    // The host picked another map: everyone gets the new layout.
+                    if changed.is_err() { break; }
+                    let map = maps.borrow_and_update().clone();
+                    if socket.send(Message::Text(map.as_ref().into())).await.is_err() { break; }
+                }
                 changed = updates.changed() => {
                     if changed.is_err() { break; }
                     let message = updates.borrow_and_update().clone();
@@ -908,6 +966,10 @@ async fn main() {
             let Lobby{rooms,season,..}=&mut *state;
             for room in rooms.values_mut() {
                 season.advance(&mut room.game);
+                if room.game.map_rev!=room.map_rev {
+                    room.map_rev=room.game.map_rev;
+                    room.maps.send_replace(room.game.map_json());
+                }
                 if let Ok(snapshot) = serde_json::to_string(&room.game) {
                     room.updates.send_replace(snapshot);
                 }
