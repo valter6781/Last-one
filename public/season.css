@@ -175,7 +175,7 @@ body.friends-lobby .match-controls,body.friends-lobby #pad-zone,body.friends-lob
 #touch-panel summary{cursor:pointer;font-weight:800;color:#d8ccff;padding:6px 0}
 /* Phone landscape: keep only the essentials at the top. Camera and invite live in the gear menu / friends room. */
 @media (pointer:coarse){
-  .in-match #match-camera,.in-match #match-invite,.in-match #camera-home{display:none}
+  .in-match #match-invite{display:none}
   .in-match #fighter-card{display:none}
   .in-match #match-settings{font-size:20px;min-width:44px;min-height:40px}
 }
@@ -288,3 +288,10 @@ html.embedded body:not(.in-match) #status:not(:empty){display:block!important;po
 html,body,body *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 input,textarea,[contenteditable=true]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 #toast{max-width:min(90%,520px);text-align:center}
+/* Phones: keep the camera choice and the "behind me" button in the match, compact */
+@media (pointer:coarse){
+  .in-match #match-camera label{font-size:0;gap:0}
+  .in-match #match-camera select{font-size:13px!important;min-width:0!important;max-width:118px;height:36px;padding:0 22px 0 10px!important;border-radius:11px}
+  .in-match #camera-home{display:grid!important;place-items:center;width:40px;height:36px;padding:0}
+  .in-match #camera-home svg{width:20px;height:20px}
+}
