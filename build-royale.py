@@ -812,7 +812,7 @@ elif hero=='pirate':
 elif hero=='dino' and animal:
     kind=animal['tail']
     if kind in ('thin','long','tuft','ringed','thick','bushy'):
-        w={'thin':.02,'long':.022,'tuft':.016,'ringed':.04,'thick':.045,'bushy':.05}[kind]
+        w={'thin':.02,'long':.022,'tuft':.016,'ringed':.04,'thick':.045,'bushy':.065}[kind]
         pts=[(0,.091,-.165),(.02,.07,-.26),(.06,.06,-.31),(.11,.08,-.36),(.15,.12,-.39)]
         if kind=='long': pts+= [(.18,.18,-.41),(.19,.24,-.40)]
         tube('tail',spine,pts,w,w,animal['coat'])
@@ -820,7 +820,9 @@ elif hero=='dino' and animal:
         if kind=='ringed':
             for q in pts[1:4]: oval(spine,q,(w*1.15,w*1.15,w*1.15),'f2d6c0',.8)
         if kind=='tuft': oval(spine,tip,(.035,.045,.035),'2a1418',.8)
-        if kind=='bushy': oval(spine,tip,(.06,.06,.06),animal['edge'],.8)
+        if kind=='bushy':
+            oval(spine,tip,(.08,.09,.08),animal['edge'],.8)
+            oval(spine,(tip[0]+.02,tip[1]+.05,tip[2]-.02),(.05,.06,.05),animal['belly'],.8)
         if animal.get('spikes'):
             for q in pts[:4]: oval(spine,(q[0],q[1]+w,q[2]),(.012,.026,.02),animal['edge'],.7)
     elif kind=='fluke':
@@ -955,7 +957,11 @@ if animal:
     A=animal; C=A['coat']; E=A['edge']
     ears=A.get('ears')
     for side in sides:
-        if ears in ('point','point_white'):
+        if ears=='point' and A['snout']=='wolf':
+            # Big tall wolf ears with light inner fur.
+            loft(head,[(.36,.1,.06,side*.17,.0),(.48,.065,.04,side*.21,-.01),(.64,.006,.006,side*.25,-.03)],C)
+            loft(head,[(.39,.06,.01,side*.175,.05),(.48,.04,.008,side*.205,.04),(.58,.004,.004,side*.235,.02)],'8a8f9c')
+        elif ears in ('point','point_white'):
             loft(head,[(.40,.07,.05,side*.17,.0),(.47,.045,.03,side*.2,-.01),(.55,.006,.006,side*.23,-.02)],C)
             oval(head,(side*.185,.45,.035),(.035,.05,.01),'f4f0ea' if ears=='point_white' else '2a2028',.8)
         elif ears in ('round','round_white'):
@@ -963,6 +969,11 @@ if animal:
             oval(head,(side*.2,.42,.03),(.045,.045,.02),'f2f2f2' if ears=='round_white' else E,.85)
         elif ears=='side':
             oval(head,(side*.27,.32,.04),(.07,.03,.04),C,.85,side*.3)
+    if A['snout']=='wolf':
+        for x,y,ang in [(-.09,.24,.5),(-.03,.22,.15),(.03,.22,-.15),(.09,.24,-.5),(-.06,.17,.3),(.06,.17,-.3),(0,.15,0)]:
+            oval(spine,(x,y,.14),(.05,.07,.04),A['belly'],.8,ang)
+        for x,ang in [(-.05,.4),(0,0),(.05,-.4)]:
+            oval(head,(x,.45,.05),(.035,.07,.035),C,.8,ang)
     if A.get('horns'):
         for side in sides:
             loft(head,[(.38,.04,.04,side*.2,.02),(.44,.03,.03,side*.27,.02),(.52,.006,.006,side*.29,.0)],'e2d6b0')
@@ -1009,10 +1020,20 @@ if animal:
                 loft(head,[(.0,.009,.006,k*.03,.39),(-.03,.001,.001,k*.03,.395)],white)
             for side in sides: oval(head,(side*.05,.04,.4),(.012,.008,.008),dark)
         elif A['snout']=='wolf':
-            oval(head,(0,.01,.27),(.09,.06,.08),lower,.8)
-            oval(head,(0,.04,.335),(.03,.022,.02),'14141a')
-            for side in sides: loft(head,[(-.02,.012,.008,side*.04,.31),(-.06,.002,.002,side*.04,.31)],white)
-            oval(head,(0,-.07,.24),(.1,.04,.03),A['belly'],.8)
+            # A real wolf muzzle: long snout, big black nose, snarl with fangs, fur cheeks.
+            oval(head,(0,.03,.3),(.115,.085,.13),E,.8)
+            oval(head,(0,.07,.32),(.08,.05,.11),C,.8)
+            oval(head,(0,.075,.425),(.045,.032,.03),'121216',.8)
+            oval(head,(0,.085,.445),(.016,.01,.006),'5a5a66')
+            line(head,[(0,.045,.43),(0,-.005,.405)],.005,'121216')
+            line(head,[(-.08,-.02,.36),(-.03,-.005,.4),(0,-.01,.405),(.03,-.005,.4),(.08,-.02,.36)],.008,'2a1016')
+            oval(head,(0,-.05,.33),(.075,.035,.07),A['belly'],.8)
+            for side in sides:
+                loft(head,[(.0,.014,.01,side*.045,.395),(-.05,.002,.002,side*.045,.39)],white)
+                loft(head,[(-.035,.01,.008,side*.035,.375),(.0,.002,.002,side*.035,.38)],white)
+                # Fur tufts on the cheeks.
+                for k,(y,ang) in enumerate([(.0,.5),(-.06,.8),(.06,.3)]):
+                    oval(head,(side*(.2+k*.01),y,.18),(.075,.03,.05),A['belly'],.8,side*ang)
         elif A['snout']=='bear':
             oval(head,(0,.02,.27),(.09,.065,.06),A['belly'],.8)
             oval(head,(0,.05,.32),(.03,.022,.015),'1a1210')
@@ -1035,6 +1056,12 @@ if animal:
                 oval(head,(side*.1,.17,.24),(.05,.04,.05),E,.8)
                 oval(head,(side*.1,.17,.285),(.03,.026,.012),'ff9a1e')
                 oval(head,(side*.1,.17,.295),(.006,.02,.004),'101010')
+            elif eyes and A['snout']=='wolf':
+                # Big glowing angry eyes under heavy brows.
+                oval(head,(side*.095,.15,.27),(.055,.036,.02),'1a0e08',.8,side*.3)
+                oval(head,(side*.095,.15,.282),(.045,.026,.012),eyes,.8,side*.3)
+                oval(head,(side*.095,.148,.29),(.014,.02,.006),'1a0e08')
+                oval(head,(side*.095,.192,.282),(.075,.022,.03),'24262e',.8,side*.5)
             elif eyes:
                 # Glowing, slightly angry eyes.
                 oval(head,(side*.09,.12,.283),(.045,.03,.012),eyes,.8,-side*.25)
