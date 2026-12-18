@@ -27,7 +27,7 @@ header #settings,header .profile{
 #avatar{width:46px;height:46px;margin-left:-11px;cursor:pointer;background:linear-gradient(140deg,#8d50ff,#452098);border:1px solid #ab8eff;border-radius:14px;box-shadow:none}
 header .profile i{font-size:15px}
 header .profile select{left:49px;z-index:2;width:30px}
-header .profile input{width:clamp(86px,9vw,114px);font-weight:800;font-size:15px;padding:0}
+header .profile input{width:clamp(104px,11vw,136px);font-weight:800;font-size:15px;padding:0}
 header .profile svg{color:#c3bfff}
 header #settings svg{width:25px}
 body:not(.in-match) #lobby{display:block;pointer-events:none;z-index:2;inset:0;margin:0;padding:0;background:linear-gradient(transparent 78%,#09032d93 100%)}

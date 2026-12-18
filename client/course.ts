@@ -161,7 +161,7 @@ export class Course {
     }
     const curve=new T.CatmullRomCurve3([new T.Vector3(-185,112,0),new T.Vector3(-160,170,0),new T.Vector3(-110,196,0),new T.Vector3(110,196,0),new T.Vector3(160,170,0),new T.Vector3(185,112,0)]);
     this.mesh(new T.TubeGeometry(curve,40,15,12,false),this.mat(0x8fb4c8),g);
-    const bar=this.mesh(new T.CylinderGeometry(10,10,330,14),this.mat(RAIL),g,0,70,0);bar.rotation.z=Math.PI/2;
+    const bar=this.mesh(new T.CylinderGeometry(10,10,330,14),this.mat(RAIL),g,0,150,0);bar.rotation.z=Math.PI/2;
     const sign=canvasTexture(512,112,c=>{
       c.fillStyle="#d8262f";c.beginPath();c.roundRect(4,4,504,104,30);c.fill();
       c.fillStyle="#e8edf2";c.font="900 78px system-ui,Arial";c.textAlign="center";c.textBaseline="middle";c.fillText("FINISH",256,60);

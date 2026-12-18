@@ -253,6 +253,8 @@ fn build()->Layout{
     b.stone(0.,-1265.,150.,80.,false);
     b.stone(0.,-1385.,100.,85.,false);
     b.path(120.,-1145.,15.);b.path(0.,-1265.,40.);b.path(0.,-1385.,15.);
+    // A checkpoint on the middle stone, so a slip here doesn't cost the big spinner again.
+    b.l.checkpoints.push(-1265.);
     // 5. Hall of spinning discs.
     b.neck(-1465.,185.,130.);
     b.room(-1650.,800.,350.,130.);
@@ -324,7 +326,7 @@ fn inside(p:&Piece,x:f32,y:f32,m:f32)->bool{
         (ex*(y-a[1])-ey*(x-a[0]))/len<=m
     })
 }
-pub fn ground(x:f32,y:f32)->bool{ layout().pieces.iter().any(|p|inside(p,x,y,12.)) }
+pub fn ground(x:f32,y:f32)->bool{ layout().pieces.iter().any(|p|inside(p,x,y,9.)) }
 fn path_at(y:f32)->[f32;3]{
     let p=&layout().path;
     if y>=p[0][1]{return p[0];}
@@ -460,7 +462,8 @@ impl Match{
                     for (i,&c) in l.checkpoints.iter().enumerate(){ if f.y<=c {f.checkpoint=f.checkpoint.max(i as i32);} }
                 }else if f.grace>0{f.grace-=1;}else{restore(f);}
             }
-            if f.y<=l.finish && f.x.abs()<=150.{
+            // The whole finish platform counts, not only the carpet between the rails.
+            if f.y<=l.finish && f.x.abs()<=260.{
                 place+=1;f.place=place;f.air=0;f.lift=0.;f.flip=false;f.pulse=0;f.dash_flash=0;
                 if self.winner.is_none(){self.winner=Some(f.id);self.finish_at=(self.tick+750).min(self.finish_at);}
             }
@@ -491,7 +494,7 @@ mod tests {
         let f=human(&mut g);f.x=345.;f.y=-1900.;f.input.x=1.;
         for _ in 0..10{g.step();}
         assert!(g.fighters[0].x<=335.,"rail holds you in: {}",g.fighters[0].x);
-        assert_eq!(g.fighters[0].checkpoint,2);
+        assert_eq!(g.fighters[0].checkpoint,3);
         let f=&mut g.fighters[0];f.x=0.;f.y=-1440.;f.input.x=0.;f.hit_flash=0;f.air=0;
         for _ in 0..9{g.step();}
         assert!((g.fighters[0].y-(-1500.)).abs()<20.,"back at the hall: {}",g.fighters[0].y);
@@ -504,6 +507,14 @@ mod tests {
         for _ in 0..6{g.step();}
         assert_eq!(g.winner,Some(g.fighters[0].id));assert_eq!(g.fighters[0].place,1);
         assert!(!g.over);
+    }
+    #[test]
+    fn finishing_beside_the_carpet_counts(){
+        let mut g=Match::race(4);g.starts_in=0;
+        let fin=finish();
+        let f=human(&mut g);f.y=fin+5.;f.x=200.;f.input.y=-1.;
+        for _ in 0..6{g.step();}
+        assert_eq!(g.fighters[0].place,1);
     }
     #[test]
     fn every_trap_throws_you(){

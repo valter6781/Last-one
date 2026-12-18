@@ -188,6 +188,15 @@ mod royale_tests {
         assert!(!g.lobby);
     }
     #[test]
+    fn last_friend_standing_wins_when_the_other_leaves(){
+        let mut g=Match::new(8).friends();
+        g.fighters.push(Fighter::new(100,false,0,false));g.fighters.push(Fighter::new(101,false,1,false));
+        g.step();g.fighters[0].input.start=1;for _ in 0..120{g.step();}
+        assert!(!g.lobby && !g.over);
+        g.fighters.retain(|f|f.id!=100);g.step();
+        assert!(g.over && g.winner==Some(101));
+    }
+    #[test]
     fn host_switches_the_map_in_the_waiting_room(){
         let mut g=Match::new(8).friends();
         g.fighters.push(Fighter::new(100,false,0,false));
@@ -388,7 +397,14 @@ const NAMES: [&str;20] = ["Nova","Boba","LuckyCat","Mochi","Sky","Rin","Satoshi"
 const FLAGS: [&str;12] = ["UA","PL","JP","DE","FR","IT","NL","CA","US","GB","BR","ES"];
 const SKINS: u8 = 27;
 fn nickname(input: &str) -> String {
-    let result:String=input.chars().filter(|c| c.is_alphanumeric() || *c=='_' || *c=='-').take(12).collect();
+    // Letters, digits, _ - and single spaces (Telegram names often have them).
+    let mut result=String::new();
+    for c in input.chars().filter(|c| c.is_alphanumeric() || *c=='_' || *c=='-' || *c==' ') {
+        if c==' ' && (result.is_empty() || result.ends_with(' ')) {continue;}
+        result.push(c);
+        if result.chars().count()>=12 {break;}
+    }
+    let result=result.trim_end().to_string();
     if result.is_empty() { "Игрок".to_owned() } else { result }
 }
 impl Fighter {
@@ -543,6 +559,9 @@ struct Match {
     host:Option<u64>,
     #[serde(skip)]
     map_rev:u32,
+    // A friends round started with one player: play on until you fall.
+    #[serde(skip)]
+    solo:bool,
 }
 
 /// Cheap repeatable noise in 0..1 for bot decisions.
@@ -648,7 +667,7 @@ impl Match {
         let tiles=arena(large);
         Self {race:false,mode:0,gates:vec![],finish_at:course::RACE_TICKS, fighters: (0..bots).map(|slot| Fighter::new(slot as u64, true, slot, large)).collect(), wear:vec![0;tiles.len()], tiles,breaking:vec![],
             tick: 0, winner: None, over: false, capacity, reset_in: 0, starts_in: 60,
-            floors:[Some(0),None,None], friends:false, public:false, lobby:false, host:None, map_rev:0 }
+            floors:[Some(0),None,None], friends:false, public:false, lobby:false, host:None, map_rev:0, solo:false }
     }
 
     fn public(mut self) -> Self {
@@ -805,7 +824,7 @@ impl Match {
                 fighter.last_dash = fighter.input.dash;
                 fighter.last_skill=fighter.input.skill;
             }
-            if go { self.lobby=false; self.starts_in=60; }
+            if go { self.lobby=false; self.starts_in=60; self.solo=self.fighters.len()==1; }
             return;
         }
         if self.public && self.starts_in>60 && self.fighters.iter().filter(|f| !f.bot).count()>=self.capacity {
@@ -1103,7 +1122,8 @@ impl Match {
         let mut survivors = self.fighters.iter().filter(|fighter| fighter.alive);
         let winner = survivors.next();
         // Alone in a friends room you play until you fall.
-        let solo = self.fighters.len()==1 && winner.is_some();
+        // If a friend leaves mid-round, the last one standing wins instead.
+        let solo = self.solo && self.fighters.len()==1 && winner.is_some();
         if survivors.next().is_none() && !solo {
             self.winner = winner.map(|fighter| fighter.id);
             self.over = true;

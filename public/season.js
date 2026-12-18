@@ -8,7 +8,7 @@
     localStorage.setItem(key,guest);
   }
   const titles={shop:"Магазин",task:"Задания",pass:"Пропуск сезона 1",rank:"Рейтинг сезона 1"};
-  const tasks=["Заверши раунд","Прыгни 5 раз","Сделай 3 рывка","Используй толчок 3 раза","Попади в тройку лучших"];
+  const tasks=["Заверши раунд","Прыгни 5 раз","Сделай 3 нырка","Используй толчок 3 раза","Попади в тройку лучших"];
   const dialog=el("season"),content=el("season-content");
   let page="task",data,version=0;
   function node(tag,cls,text){
@@ -58,7 +58,7 @@
       // Player level: free for everyone, every level pays coins.
       const head=box("quest"),cap=box("caption","Уровень игрока "+lv.now+"  ·  до "+(lv.now+1)+": "+(me.xp-lv.from)+" / "+(lv.next-lv.from)+" XP");
       cap.append(bar(me.xp-lv.from,lv.next-lv.from));
-      head.append(cap,box("stat","100–150 🪙 за уровень"),reward(0,lv.pending===0&&lv.now>0,lv.pending>0,lv.pending>0?"Забрать 🪙 "+lv.pending:"Копи XP","level"));
+      head.append(cap,box("stat","100–150 🪙 за уровень"),reward(0,false,lv.pending>0,lv.pending>0?"Забрать 🪙 "+lv.pending:"Копи XP","level"));
       content.append(head);
       const level=Math.min(rewards.length,Math.floor(me.xp/100));
       content.append(box("summary","Пропуск: уровень "+level+" / "+rewards.length+"    ·    "+me.xp+" XP    ·    🪙 "+me.coins),bar(me.xp,rewards.length*100));

@@ -51,7 +51,7 @@ const defaultNick="Игрок"+Math.floor(1000+Math.random()*9000);
 nickname.value=localStorage.getItem("last-one-nick")||defaultNick;
 country.value=localStorage.getItem("last-one-country")||"XX";
 function profile(){
-  const name=nickname.value.replace(/[^\p{L}\p{N}_-]/gu,"").slice(0,12)||defaultNick;
+  const name=nickname.value.replace(/[^\p{L}\p{N} _-]/gu,"").replace(/\s+/g," ").trimStart().slice(0,12).trim()||defaultNick;
   const flag=country.value||"XX";
   byId("my-flag").className="flag "+flag;
   localStorage.setItem("last-one-nick",name);
@@ -265,9 +265,9 @@ followSelect.addEventListener("change",()=>{followLevel=Number(followSelect.valu
 const presets={
   stumble:{pad:{mode:"float",size:110,fade:5,speed:110},camera:"chase",follow:0},
   easy:{pad:{mode:"float",size:115,fade:5,speed:100},camera:"chase",follow:1},
-  classic:{pad:{mode:"float",size:105,fade:5,speed:120},camera:"chase"},
-  stick:{pad:{mode:"fixed",size:115,fade:0,speed:100},camera:"chase"},
-  arrows:{pad:{mode:"arrows",size:115,fade:0,speed:100},camera:"chase"},
+  classic:{pad:{mode:"float",size:105,fade:5,speed:120},camera:"chase",follow:0},
+  stick:{pad:{mode:"fixed",size:115,fade:0,speed:100},camera:"chase",follow:1},
+  arrows:{pad:{mode:"arrows",size:115,fade:0,speed:100},camera:"chase",follow:1},
 };
 function applyPreset(name){
   const p=presets[name];if(!p)return;
@@ -509,7 +509,7 @@ byId("lobby").addEventListener("submit", event => {
         ? (data.host===you ? `Друзей в комнате: ${humans}. Жми «Старт», когда все зайдут.` : `В комнате: ${humans}. Ждём, когда хост нажмёт «Старт».`)
         : waiting
         ? (data.public ? "Поиск игроков…" : `Ожидание старта · Игроки: ${humans} · Боты: ${data.fighters.length - humans}`)
-        : finished ? "Финиш! Место "+player.place+" из "+data.capacity+(data.over?"":" · До конца "+Math.ceil((data.finish_at-data.tick)/30)+" с")
+        : finished ? "Финиш! Место "+player.place+" из "+(isFriends()?data.fighters.length:data.capacity)+(data.over?"":" · До конца "+Math.ceil((data.finish_at-data.tick)/30)+" с")
         : data.race && data.over ? "Забег окончен"
         : data.over
         ? (data.winner === you ? "Ты последний! Победа." : data.winner == null ? "Ничья." : "Матч завершён.")
@@ -536,8 +536,10 @@ byId("lobby").addEventListener("submit", event => {
   });
   socket.addEventListener("close", () => {
     resetControls();
-    document.body.classList.remove("in-match","finished");
+    document.body.classList.remove("in-match","finished","friends-lobby");
     matchStatus.hidden = true;
+    // A match toast (like the camera tip) must not linger over the menu.
+    byId("toast").hidden = true;
     status.textContent = leaving ? "" : serverError || "Связь потеряна. Нажми «Играть», чтобы вернуться.";
     latest = previous = you = undefined;
     mode.disabled=capacity.disabled = false;
@@ -646,7 +648,9 @@ function updateRoundHud(frame,player) {
   const label=frame.race ? "Финиш "+Math.max(0,Math.ceil(((tracked?.y??0)-finish)/10))+" м"
     : ["1/3 · Кристалл","2/3 · Лёд","3/3 · Магма"][tracked?.layer??0];
   if(stage.textContent!==label)stage.textContent=label;
-  const alive = frame.race ? "Финиш "+frame.fighters.filter(f=>f.place).length+" / "+frame.capacity : `В игре ${frame.fighters.filter(fighter=>fighter.alive).length} / ${frame.capacity}`;
+  // Friends rooms have no bots: count the people actually playing, not the room size.
+  const seats = isFriends() ? frame.fighters.length : frame.capacity;
+  const alive = frame.race ? "Финиш "+frame.fighters.filter(f=>f.place).length+" / "+seats : `В игре ${frame.fighters.filter(fighter=>fighter.alive).length} / ${seats}`;
   if(aliveHud.textContent !== alive) aliveHud.textContent = alive;
   const seconds = frame.race?Math.max(0,Math.ceil((frame.finish_at-frame.tick)/30)):Math.floor(frame.tick / 30);
   const clock = `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,"0")}`;
@@ -723,7 +727,12 @@ window.addEventListener("keydown",event=>{
   }
 });
 let lastDraw=0;
+// Snapshots stopped arriving (bad network): say so instead of silently freezing.
+const netWarning=document.createElement("div");
+netWarning.id="net-warning";netWarning.hidden=true;netWarning.textContent="📶 Связь пропала — переподключаемся…";
+document.body.append(netWarning);
 function draw(now) {
+  netWarning.hidden=!(latest && document.body.classList.contains("in-match") && now-receivedAt>1500);
   if(document.hidden || (!latest && (skinPicker.open || now-lastDraw<16))){
     requestAnimationFrame(draw);return;
   }

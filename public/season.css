@@ -296,3 +296,9 @@ input,textarea,[contenteditable=true]{-webkit-user-select:text;user-select:text;
   .in-match #camera-home svg{width:20px;height:20px}
 }
 #match-camera{display:none!important}
+
+/* Reward buttons keep their label on one line. */
+#season .reward{white-space:nowrap}
+@media(max-height:540px) and (orientation:landscape){#lobby .mode #mode{font-size:12px;min-width:8.8em}}
+#net-warning{position:fixed;top:12%;left:50%;transform:translateX(-50%);z-index:60;padding:8px 16px;border-radius:14px;background:#2a1858ee;border:1.5px solid #ffb84d;color:#fff3d6;font:800 14px system-ui,sans-serif;pointer-events:none;box-shadow:0 6px 18px #0008}
+#net-warning[hidden]{display:none}
