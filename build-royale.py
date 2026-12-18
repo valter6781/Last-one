@@ -12,6 +12,8 @@ spider = hero=='spider'
 if spider: hero='ninja'
 # "dragon" (Dragon Kun) builds on the dino body, "kid" on the pirate body without the hat.
 dragon = hero=='dragon'
+duck = hero=='duck'
+if duck: hero='dino'
 kid = hero=='kid'
 if dragon: hero='dino'
 if kid: hero='pirate'
@@ -183,6 +185,8 @@ palette={
  'knight':('292553',gold,'231b3d','261c38','514682m'),
  'cat':('ff71b5','fff6fb','f0479d',white,'9c6fef')
 }
+if duck:
+    palette['dino']=('2b3040','3c4356','272b38','23262f','ff9a1e')
 if dragon:
     palette['dino']=('e8442c','f5a25a','1d1b22','1b1a20','ff8a1e')
 if kid:
@@ -247,7 +251,12 @@ for side in sides:
     if hero in ['knight','astronaut','ninja','cat']:
         oval(arm,(side*.02,-.031,0),(.096,.072,.096),accent if hero!='ninja' else '393869',.72,side*.31)
         oval(leg,(side*.035,-.223,.128),(.067,.017,.015),edge if hero!='ninja' else cyan,.52)
-    if hero=='dino':
+    if hero=='dino' and duck:
+        # Big orange webbed duck feet.
+        oval(leg,(side*.034,-.29,.1),(.1,.03,.13),'ff9a1e',.7)
+        for j in range(3):
+            oval(leg,(side*.034+(j-1)*.055,-.29,.2),(.03,.026,.04),'ffab2e',.7)
+    elif hero=='dino':
         for j in range(3):
             oval(leg,(side*.034+(j-1)*.05,-.245,.15),(.017,.019,.03),'fff194')
 # Head shell and inset opening
@@ -398,6 +407,11 @@ elif hero in ['panda','cat','dino','pirate','bunny']:
         if hero=='dino':
             oval(head,(side*.154,.348,.087),(.064,.077,.055),white)
             oval(head,(side*.149,.354,.131),(.03,.042,.022),dark)
+            if duck:
+                oval(head,(side*.154,.348,.087),(.075,.09,.062),white)
+                oval(head,(side*.147,.356,.14),(.034,.046,.022),dark)
+                oval(head,(side*.137,.372,.158),(.011,.013,.006),white)
+                continue
             oval(head,(side*.056,.284,.246),(.015,.011,.006),'106433')
             for j in range(2):
                 loft(head,[(.26,.027,.016,side*(.056+j*.097),.249),(.188,.002,.002,side*(.056+j*.097),.26)],white)
@@ -419,7 +433,7 @@ elif hero in ['panda','cat','dino','pirate','bunny']:
             ring(arms[0 if side<0 else 1],side*.074,-.155,.073,.017,.016,.005,pink)
     if hero=='panda':
         oval(spine,(0,.168,.15),(.014,.026,.007),steel,.59)
-    if hero=='dino' and not dragon:
+    if hero=='dino' and not dragon and not duck:
         for y in [.094,.145,.193]:
             line(spine,[(-.083,y,.148),(0,y-.012,.155),(.083,y,.148)],.004,'ef9c28')
     if hero=='cat':
@@ -445,16 +459,25 @@ elif hero in ['panda','cat','dino','pirate','bunny']:
             oval(head,(side*.152,.277,.17),(.027,.011,.009),'ff9fa8')
             line(spine,[(side*.14,.227,.098),(side*.104,.173,.12),(side*.127,.083,.113)],.007,white)
     if hero=='dino':
-        oval(head,(0,.291,.173),(.185,.052,.067),'ff8a1e' if dragon else '6ddb36',.71)
+        if duck:
+            # Duck bill over the face opening, a feather tuft on top and a tan belly patch.
+            oval(head,(0,.285,.215),(.17,.045,.1),'ff9a1e',.66)
+            oval(head,(0,.305,.225),(.15,.022,.085),'ffb43c',.66)
+            for x,t in [(-.04,.5),(0,0),(.045,-.5)]:
+                oval(head,(x,.46,.0),(.03,.075,.03),coat,.8,t)
+            line(head,[(-.31,.15,.02),(-.28,.33,.0),(-.16,.44,-.02),(0,.47,-.03),(.16,.44,-.02),(.28,.33,.0),(.31,.15,.02)],.018,'1c1e26')
+        else:
+          oval(head,(0,.291,.173),(.185,.052,.067),'ff8a1e' if dragon else '6ddb36',.71)
         for side,arm,leg in zip(sides,arms,legs):
+            if duck: continue
             oval(head,(side*.168,.212,.182),(.036,.019,.014),'ffad5e')
             oval(head,(side*.14,.365,.151),(.012,.015,.008),white)
             for j in range(2):
                 oval(arm,(side*(.029+j*.037),-.075-j*.021,.082),(.013,.012,.006),'b0ef55')
             line(spine,[(side*.124,.238,.108),(side*.092,.205,.143),(side*.08,.188,.153)],.009,'1b773a')
-        oval(spine,(0,.15,.111),(.123,.122,.041),'1b1a20' if dragon else 'ffde55')
+        oval(spine,(0,.15,.111),(.123,.122,.041),'1b1a20' if dragon else 'e8b450' if duck else 'ffde55')
         for y,z in [(.406,0),(.348,-.144),(.234,-.23),(.096,-.249)]:
-            oval(head,(0,y,z),(.046,.099,.068),accent,.71)
+            if not duck: oval(head,(0,y,z),(.046,.099,.068),accent,.71)
         oval(spine,(0,.098,-.168),(.077,.061,.124),coat)
 elif hero=='astronaut':
     oval(head,(0,.114,0),(.332,.309,.283),white,.83)
@@ -763,6 +786,10 @@ elif hero=='pirate':
     for k in [-1,0,1]:
         oval(spine,(k*.123,.133+k*.085,-.149),(.018,.046,.05),gold,.57,.6)
     oval(spine,(.136,.227,-.149),(.014,.033,.036),glass,.67,.6)
+elif hero=='dino' and duck:
+    # A short perky duck tail.
+    oval(spine,(0,.09,-.18),(.07,.05,.08),coat,.8,0)
+    oval(spine,(0,.12,-.24),(.035,.06,.05),coat,.8,.5)
 elif hero=='dino':
     # Curved tail, amber dorsal plates and matching scales.
     tube('tail',spine,[(0,.091,-.165),(.018,.069,-.263),(.046,.063,-.299),(.089,.081,-.352),(.117,.103,-.372)],.034,.037,coat)
@@ -836,9 +863,9 @@ elif hero=='cat':
 elif hero=='dino':
     for s in sides:
         # Headphones (Dragon Kun) or the dino's ear frills.
-        oval(head,(s*.306,.093,.03),(.061,.102,.089),'202026' if dragon else 'fc5631',.84)
-        oval(head,(s*.357,.093,.03),(.02,.077,.064),'ff8a1el' if dragon else gold)
-        oval(head,(s*.37,.093,.03),(.018,.053,.047),'2a2a30' if dragon else 'e83e14')
+        oval(head,(s*.306,.093,.03),(.061,.102,.089),'202026' if dragon or duck else 'fc5631',.84)
+        oval(head,(s*.357,.093,.03),(.02,.077,.064),'ff8a1el' if dragon or duck else gold)
+        oval(head,(s*.37,.093,.03),(.018,.053,.047),'2a2a30' if dragon or duck else 'e83e14')
 
 def crown(cy):
     # A floating crown above the head (both new heroes have one on their sheets).

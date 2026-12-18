@@ -74,7 +74,7 @@ function prepareAnimatedPack(scene:T.Group){
 const progress={total:0,done:0};
 const report=()=>window.dispatchEvent(new CustomEvent("last-one-loading",{detail:{...progress}}));
 export async function loadModel(config:ModelConfig,kind:Parameters<PreparePrototype>[2],prepare:PreparePrototype):Promise<LoadedModel>{
-  const url="/assets/models/"+config.file+(config.file.startsWith("royale/")?"?v=islands-13":"");
+  const url="/assets/models/"+config.file+(config.file.startsWith("royale/")?"?v=islands-14":"");
   let request=cache.get(url);
   if(!request){
     progress.total++;report();

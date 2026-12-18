@@ -70,6 +70,11 @@
       "id": "kid",
       "label": "Кибер-кид",
       "file": "royale/kid.glb"
+    },
+    {
+      "id": "duck",
+      "label": "Утёнок",
+      "file": "royale/duck.glb"
     }
   ]
 }
