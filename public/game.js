@@ -438,6 +438,7 @@ byId("lobby").addEventListener("submit", event => {
         else if (before.alive && !player.alive && !data.over) toast("🔥 Ты упал в лаву",true);
       }
       updateRoundHud(data,player);
+      if(player?.alive && !data.starts_in && !data.lobby && data.tick>20) cameraTip();
       if (player) showFighter(player.skin ?? skin);
       const waiting = data.starts_in > 0;
       updateFriends(data);
@@ -504,9 +505,17 @@ byId("lobby").addEventListener("submit", event => {
 
 
 let seenFriends=0;
-function toast(text,bad=false){
+function toast(text,bad=false,ms=2600){
   const t=byId("toast");t.textContent=text;t.hidden=false;t.classList.toggle("bad",bad);
-  clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.hidden=true,2600);
+  clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.hidden=true,ms);
+}
+// First match on a phone: explain the second-finger camera once.
+let cameraTipShown=false;
+function cameraTip(){
+  if(cameraTipShown||!coarse)return;
+  cameraTipShown=true;
+  try{ if(localStorage.getItem("last-one-camera-tip"))return; localStorage.setItem("last-one-camera-tip","1"); }catch{}
+  toast("👉 Веди вторым пальцем по правой части экрана — камера повернётся",false,5000);
 }
 function updateFriends(data){
   const panel=byId("friends-panel");

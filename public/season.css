@@ -287,3 +287,4 @@ html.embedded body:not(.in-match) #status:not(:empty){display:block!important;po
 /* No text selection, magnifier or copy menu on long presses (iOS); the nickname field still works */
 html,body,body *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 input,textarea,[contenteditable=true]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+#toast{max-width:min(90%,520px);text-align:center}
