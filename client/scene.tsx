@@ -84,6 +84,7 @@ class Arena3D {
   private readonly course=new Course();
   private layer=0;
   private deathAt=0;
+  private wallClamped=false;
   private watchingFall=false;
   private readonly keyOffset=new T.Vector3(-250,490,400);
   private readonly molten=new T.Mesh(new T.CircleGeometry(352,64),makeLava());
@@ -589,9 +590,19 @@ class Arena3D {
         this.chase.start(x,z,frame.race?Math.PI:heading);
       }
       const eye=this.chase.update(dt,x,z,floor,height,this.camera.aspect,start);
+      if(!frame.race){
+        // Keep the camera inside the crater: slide it towards the fighter rather than into the rock.
+        const limit=this.largeArena?560:300;
+        const ex=eye.x-x, ez=eye.z-z;
+        let t=1;
+        for(let i=0;i<12 && Math.hypot(x+ex*t,z+ez*t)>limit;i++) t*=.88;
+        if(t<1){eye.x=x+ex*t;eye.z=z+ez*t;eye.y+=(1-t)*60;}
+        this.wallClamped=t<1;
+      }else this.wallClamped=false;
       this.camera.position.set(eye.x,eye.y,eye.z);
       this.camera.rotation.set(-eye.pitch,eye.yaw,0,"YXZ");
       this.focus.set(x,floor+29+height,z);
+      if(this.wallClamped) this.camera.lookAt(this.focus);
       this.lastCameraFrame=frame.now;
       return;
     }
@@ -942,7 +953,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-14";
+    runtime.src="game.js?v=land-15";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

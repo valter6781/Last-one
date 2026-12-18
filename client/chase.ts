@@ -104,13 +104,48 @@ export class ChaseCamera {
     this.canvas=canvas;
     const signal=this.controller.signal;
     const valid=()=>this.active && document.body.classList.contains("in-match");
+    // iPhone: with a second finger down iOS may start its own pinch gesture and cancel pointer
+    // events. Touches are therefore read directly (with the default action blocked); pointer
+    // events stay for the mouse and pens.
+    const touchKey=(id:number)=>1e6+id;
+    canvas.addEventListener("touchstart",e=>{
+      if(!valid())return;
+      e.preventDefault();
+      for(const t of Array.from(e.changedTouches)){
+        if(this.fingers.size>=2)break;
+        this.fingers.set(touchKey(t.identifier),{x:t.clientX,y:t.clientY});
+      }
+    },{signal,passive:false});
+    canvas.addEventListener("touchmove",e=>{
+      if(!valid())return;
+      e.preventDefault();
+      for(const t of Array.from(e.changedTouches)){
+        const p=this.fingers.get(touchKey(t.identifier));
+        if(!p)continue;
+        const other=Array.from(this.fingers.values()).find(q=>p!==q);
+        if(other){
+          const before=Math.hypot(p.x-other.x,p.y-other.y);
+          const after=Math.hypot(t.clientX-other.x,t.clientY-other.y);
+          if(Math.min(before,after)>8) this.zoom(before/after);
+        }else{
+          const [dx,dy]=(window as any).lastOneLocal?.(t.clientX-p.x,t.clientY-p.y)??[t.clientX-p.x,t.clientY-p.y];
+          const width=clamp(canvas.clientWidth,360,940)/this.touchSpeed;
+          this.turn(dx*Math.PI*1.55/width,dy*1.5*this.touchSpeed/Math.max(canvas.clientHeight,330));
+        }
+        p.x=t.clientX;p.y=t.clientY;
+      }
+    },{signal,passive:false});
+    for(const kind of ["touchend","touchcancel"] as const)
+      canvas.addEventListener(kind,e=>{for(const t of Array.from(e.changedTouches))this.fingers.delete(touchKey(t.identifier));},{signal});
     canvas.addEventListener("pointerdown",e=>{
+      if(e.pointerType==="touch")return; // handled by the touch listeners above
       if(!valid() || e.button!==0 || this.fingers.size>=2) return;
       e.preventDefault();
       canvas.setPointerCapture(e.pointerId);
       this.fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
     },{signal});
     canvas.addEventListener("pointermove",e=>{
+      if(e.pointerType==="touch")return;
       const p=this.fingers.get(e.pointerId);
       if(!p || !valid())return;
       const other=Array.from(this.fingers.values()).find(q=>p!==q);

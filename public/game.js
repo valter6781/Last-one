@@ -307,6 +307,11 @@ for(const el of [stick,zone]){
 }
 window.addEventListener("resize",resetControls);
 configureTouch();
+// Keep iOS from turning a second finger into a pinch/zoom gesture that cancels the stick.
+for(const el of [stick,zone,...document.querySelectorAll(".match-controls .actions button")]){
+  el.addEventListener("touchstart",e=>e.preventDefault(),{passive:false});
+  el.addEventListener("touchmove",e=>e.preventDefault(),{passive:false});
+}
 function ability(button) {
   if(socket?.readyState !== WebSocket.OPEN || !latest || latest.over || latest.starts_in) return;
   if(button.disabled){
