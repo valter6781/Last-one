@@ -1,5 +1,6 @@
 mod season;
 mod course;
+mod telegram;
 use axum::{
     extract::{ws::{Message, WebSocket, WebSocketUpgrade}, Path, Query, State},
     response::IntoResponse,
@@ -913,9 +914,17 @@ async fn main() {
             }
         }
     });
+    let bot = telegram::Bot::from_env();
+    if let Some(bot) = bot.clone() { tokio::spawn(bot.setup()); }
+    let telegram_routes = Router::new()
+        .route("/telegram/hook", axum::routing::post(telegram::hook))
+        .route("/telegram/info", get(telegram::info))
+        .with_state(bot);
     let app = Router::new().route("/ws/{capacity}/{code}", get(upgrade))
         .route("/season", get(season::read).post(season::claim))
-        .fallback_service(ServeDir::new("public")).with_state(lobby);
+        .with_state(lobby)
+        .merge(telegram_routes)
+        .fallback_service(ServeDir::new("public"));
     // LAST_ONE_ADDR wins; hosting platforms pass PORT and need all interfaces.
     let address = std::env::var("LAST_ONE_ADDR").ok()
         .or_else(|| std::env::var("PORT").ok().map(|port| format!("0.0.0.0:{port}")))

@@ -265,7 +265,10 @@ async function shareInvite(button){
   const href=inviteUrl();
   if(tg){
     // Inside Telegram: share a link that opens the game straight in Telegram if the bot is known.
-    const link=window.LAST_ONE_TG_APP ? window.LAST_ONE_TG_APP+"?startapp="+[room,capacity.value,mode.value==="race"?"race":""].filter(Boolean).join("_") : href;
+    // With the bot configured on the server, friends get a t.me link that opens the room in Telegram.
+    const bot=await fetch("/telegram/info").then(r=>r.json()).then(d=>d.bot).catch(()=>null);
+    const payload=[room,capacity.value,mode.value==="race"?"race":""].filter(Boolean).join("_");
+    const link=bot ? `https://t.me/${bot}?start=${payload}` : href;
     tg.openTelegramLink("https://t.me/share/url?url="+encodeURIComponent(link)+"&text="+encodeURIComponent("Заходи ко мне в LAST ONE!"));
     return;
   }
