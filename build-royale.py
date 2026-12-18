@@ -875,14 +875,14 @@ if dragon:
     oval(spine,(0,.072,.15),(.03,.02,.012),'ff8a1e',.45)
     for k,(dy,r) in enumerate([(0,.05),(.04,.035),(.075,.02)]):
         oval(spine,(.125,.105+dy,-.385),(r,r*1.3,r),['ff5a1al','ff9a2al','ffe060l'][k])
-    crown(.62)
+    pass  # no crown in game
 if kid:
     # Headphones resting around the neck.
     for side in sides:
         oval(spine,(side*.13,.265,.06),(.04,.05,.045),'1c2240',.8)
         oval(spine,(side*.16,.265,.06),(.012,.035,.03),'2fe6ffl')
     line(spine,[(-.13,.29,.06),(-.08,.32,-.06),(0,.33,-.1),(.08,.32,-.06),(.13,.29,.06)],.012,'1c2240')
-    crown(.5)
+    pass  # no crown in game
 
 def bake():
     # Vertex ambient occlusion in rest pose. Sample a depth atlas from a
