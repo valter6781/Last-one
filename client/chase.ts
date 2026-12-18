@@ -38,8 +38,9 @@ export class ChaseCamera {
   // Seconds since the player last turned the camera by hand, and whether they are running.
   private sinceManual=10;
   private moving=false;
-  private turnSign=1;
-  private steady=0;   // how long the thumb has held roughly the same direction
+  // Auto-turn strength in radians a second at a full sideways run (0 = off). Set from settings.
+  follow=.9;
+  private side=0;     // sideways part of the current run, -1..1
   private targetDistance=defaultDistance;
   private x=0;
   private y=0;
@@ -188,16 +189,11 @@ export class ChaseCamera {
     this.sinceManual+=dt;
     // Gentle follow: while you keep running roughly away from the camera, it slowly settles
     // behind you. It never swings when you run sideways or towards it, and waits after a swipe.
-    if(this.moving) this.steady+=dt; else this.steady=0;
-    // Follow only once the thumb settles on a direction (wobbles don't move the view).
-    if(this.stickInput && this.moving && this.steady>.12 && this.sinceManual>.6 && !this.autoTurn){
-      // Swing behind the runner smoothly, a full turn in about a second; when running straight
-      // at the camera, keep turning the same way instead of flipping between left and right.
-      let diff=shortest(this.course-this.targetYaw);
-      if(Math.abs(diff)>2.8) diff=this.turnSign*Math.abs(diff); else if(Math.abs(diff)>.05) this.turnSign=Math.sign(diff);
-      // Ease in, but never faster than ~240° a second.
-      this.targetYaw+=clamp(diff*Math.min(1,dt*3.4),-dt*4.2,dt*4.2);
+    // Gentle follow, paused for a moment after you turn the camera yourself.
+    if(this.stickInput && this.moving && this.sinceManual>1.6 && !this.autoTurn && this.follow>0){
+      this.targetYaw-=this.side*this.follow*dt;
     }
+    if(!this.moving) this.side=0;
     // Choose the short arc once, when the target changes. A per-frame wrap
     // near 180 degrees can reverse the turn while inertia is still decaying.
     this.yaw=this.autoTurn?this.pivot.step(this.yaw,this.targetYaw,dt,10.8,1.03)
@@ -232,12 +228,10 @@ export class ChaseCamera {
       // The stick picks a direction on screen when you first touch it; while you hold it, the
       // direction stays put in the world (thumb movements add to it), so the camera can turn
       // behind you without the fighter running in circles.
-      if(this.inputAngle===undefined || !this.stickInput){ this.course=this.yaw+angle; this.steady=0; }
-      else{
-        const change=shortest(angle-this.inputAngle);
-        this.course+=change;
-        if(Math.abs(change)>.05) this.steady=0;
-      }
+      // Like Roblox "Follow": the stick is always relative to the screen; only the sideways part
+      // of the run turns the camera, so running forward or back never swings the view around.
+      this.course=this.yaw+angle;
+      this.side=-Math.sin(angle)*speed;
       this.inputAngle=angle;this.stickInput=stick;this.moving=true;
       return [Math.sin(this.course)*speed,Math.cos(this.course)*speed];
     }

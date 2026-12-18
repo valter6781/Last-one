@@ -238,6 +238,15 @@ for(const k of Object.keys(defaults)){
   };
 }
 byId("pad-reset").onclick=()=>{prefs={...defaults};configureTouch();};
+// How strongly the camera turns by itself when you run sideways (Roblox-style follow).
+const followStrength=[0,.9,1.8];
+const followSelect=byId("cam-follow");
+let followLevel=1;
+try{const v=Number(localStorage.getItem("last-one-cam-follow"));if([0,1,2].includes(v)&&localStorage.getItem("last-one-cam-follow")!==null)followLevel=v;}catch{}
+followSelect.value=String(followLevel);
+const applyFollow=()=>{if(arena3D?.chase)arena3D.chase.follow=followStrength[followLevel];};
+applyFollow();
+followSelect.addEventListener("change",()=>{followLevel=Number(followSelect.value);applyFollow();try{localStorage.setItem("last-one-cam-follow",String(followLevel));}catch{}});
 // Ready-made control schemes: movement style, button size and camera in one tap.
 const presets={
   easy:{pad:{mode:"float",size:115,fade:5,speed:100},camera:"chase"},
