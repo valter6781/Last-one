@@ -75,6 +75,51 @@
       "id": "duck",
       "label": "Утёнок",
       "file": "royale/duck.glb"
+    },
+    {
+      "id": "wolf",
+      "label": "Волк",
+      "file": "royale/wolf.glb"
+    },
+    {
+      "id": "snake",
+      "label": "Змей",
+      "file": "royale/snake.glb"
+    },
+    {
+      "id": "bear",
+      "label": "Мишка",
+      "file": "royale/bear.glb"
+    },
+    {
+      "id": "redpanda",
+      "label": "Красная панда",
+      "file": "royale/redpanda.glb"
+    },
+    {
+      "id": "orca",
+      "label": "Косатка",
+      "file": "royale/orca.glb"
+    },
+    {
+      "id": "badger",
+      "label": "Барсук",
+      "file": "royale/badger.glb"
+    },
+    {
+      "id": "panther",
+      "label": "Пантера",
+      "file": "royale/panther.glb"
+    },
+    {
+      "id": "bull",
+      "label": "Бычок",
+      "file": "royale/bull.glb"
+    },
+    {
+      "id": "croc",
+      "label": "Крокодил",
+      "file": "royale/croc.glb"
     }
   ]
 }

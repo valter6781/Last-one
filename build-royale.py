@@ -13,7 +13,21 @@ if spider: hero='ninja'
 # "dragon" (Dragon Kun) builds on the dino body, "kid" on the pirate body without the hat.
 dragon = hero=='dragon'
 duck = hero=='duck'
-if duck: hero='dino'
+# Animal-suit heroes built on the dino hood. mask=True covers the face with the animal's own face.
+ANIMALS={
+ 'wolf':    dict(coat='3a3e4a',edge='555a68',belly='646a78',mask=True,ears='point',eyes='ff8a1el',snout='wolf',hp='2a2c33',hpl='ff8a1el',tail='bushy',claws=True),
+ 'snake':   dict(coat='3f8c3c',edge='5aa84e',belly='a6d27a',mask=False,ears=None,top='snake',hp='2f6a2c',hpl='7fe04al',tail='thin',scales=True),
+ 'bear':    dict(coat='4b3128',edge='62423a',belly='a87c55',mask=True,ears='round',eyes='x',snout='bear',hp='3a2622',hpl='e0342cl',tail=None),
+ 'redpanda':dict(coat='b4442c',edge='cf6040',belly='3a2420',mask=False,ears='point_white',top='redpanda',hp='1d6f6c',hpl='3fe0d0l',tail='ringed'),
+ 'orca':    dict(coat='1e2438',edge='2c3450',belly='f1f4f8',mask=True,ears=None,eyes='orca',snout='orca',hp='233a78',hpl='5a9bffl',tail='fluke',fin=True),
+ 'badger':  dict(coat='3a3a40',edge='52525a',belly='75757e',mask=False,ears='round_white',top='badger',hp='2a2a30',hpl='ff8a1el',tail='thin',claws=True),
+ 'panther': dict(coat='1c1b24',edge='2a2934',belly='24232e',mask=True,ears='point',eyes='b85cffl',snout='cat',hp='2a2440',hpl='a05cffl',tail='long'),
+ 'bull':    dict(coat='6c2430',edge='853240',belly='4a1820',mask=False,ears='side',top='bull',hp='2a2028',hpl='ffc23al',tail='tuft',horns=True),
+ 'croc':    dict(coat='2e5a3f',edge='3f7652',belly='7fa865',mask=True,ears=None,eyes='croc',snout='croc',hp='24302a',hpl='3a3f3al',tail='thick',scales=True,spikes=True),
+}
+animal=ANIMALS.get(hero)
+costume=duck or animal is not None
+if costume: hero='dino'
 kid = hero=='kid'
 if dragon: hero='dino'
 if kid: hero='pirate'
@@ -185,6 +199,8 @@ palette={
  'knight':('292553',gold,'231b3d','261c38','514682m'),
  'cat':('ff71b5','fff6fb','f0479d',white,'9c6fef')
 }
+if animal:
+    palette['dino']=(animal['coat'],animal['edge'],animal['coat'],animal['edge'],animal['edge'])
 if duck:
     palette['dino']=('2b3040','3c4356','272b38','23262f','ff9a1e')
 if dragon:
@@ -256,6 +272,9 @@ for side in sides:
         oval(leg,(side*.034,-.29,.1),(.1,.03,.13),'ff9a1e',.7)
         for j in range(3):
             oval(leg,(side*.034+(j-1)*.055,-.29,.2),(.03,.026,.04),'ffab2e',.7)
+    elif hero=='dino' and animal:
+        for j in range(3):
+            oval(leg,(side*.034+(j-1)*.05,-.25,.15),(.017,.019,.03),'ece4d2' if animal.get('claws') else animal['edge'])
     elif hero=='dino':
         for j in range(3):
             oval(leg,(side*.034+(j-1)*.05,-.245,.15),(.017,.019,.03),'fff194')
@@ -404,6 +423,8 @@ elif hero in ['panda','cat','dino','pirate','bunny']:
             for height in (.262,.291):
                 line(head,[(side*.159,height,.163),(side*.211,height+.012,.145)],.006,'71435e')
             oval(spine,(side*.038,.204,.148),(.047,.037,.02),pink,.68,side*.34)
+        if hero=='dino' and animal:
+            continue
         if hero=='dino':
             oval(head,(side*.154,.348,.087),(.064,.077,.055),white)
             oval(head,(side*.149,.354,.131),(.03,.042,.022),dark)
@@ -433,9 +454,9 @@ elif hero in ['panda','cat','dino','pirate','bunny']:
             ring(arms[0 if side<0 else 1],side*.074,-.155,.073,.017,.016,.005,pink)
     if hero=='panda':
         oval(spine,(0,.168,.15),(.014,.026,.007),steel,.59)
-    if hero=='dino' and not dragon and not duck:
+    if hero=='dino' and not dragon and not duck and (not animal or animal.get('scales')):
         for y in [.094,.145,.193]:
-            line(spine,[(-.083,y,.148),(0,y-.012,.155),(.083,y,.148)],.004,'ef9c28')
+            line(spine,[(-.083,y,.148),(0,y-.012,.155),(.083,y,.148)],.004,animal['edge'] if animal else 'ef9c28')
     if hero=='cat':
         for side in sides:
             oval(head,(side*.271,.091,.036),(.072,.106,.097),'c0a5ee',.78)
@@ -459,7 +480,9 @@ elif hero in ['panda','cat','dino','pirate','bunny']:
             oval(head,(side*.152,.277,.17),(.027,.011,.009),'ff9fa8')
             line(spine,[(side*.14,.227,.098),(side*.104,.173,.12),(side*.127,.083,.113)],.007,white)
     if hero=='dino':
-        if duck:
+        if animal:
+            oval(head,(0,.291,.173),(.185,.052,.067),animal['edge'],.71)
+        elif duck:
             # Duck bill over the face opening, a feather tuft on top and a tan belly patch.
             oval(head,(0,.285,.215),(.17,.045,.1),'ff9a1e',.66)
             oval(head,(0,.305,.225),(.15,.022,.085),'ffb43c',.66)
@@ -469,15 +492,15 @@ elif hero in ['panda','cat','dino','pirate','bunny']:
         else:
           oval(head,(0,.291,.173),(.185,.052,.067),'ff8a1e' if dragon else '6ddb36',.71)
         for side,arm,leg in zip(sides,arms,legs):
-            if duck: continue
+            if costume: continue
             oval(head,(side*.168,.212,.182),(.036,.019,.014),'ffad5e')
             oval(head,(side*.14,.365,.151),(.012,.015,.008),white)
             for j in range(2):
                 oval(arm,(side*(.029+j*.037),-.075-j*.021,.082),(.013,.012,.006),'b0ef55')
             line(spine,[(side*.124,.238,.108),(side*.092,.205,.143),(side*.08,.188,.153)],.009,'1b773a')
-        oval(spine,(0,.15,.111),(.123,.122,.041),'1b1a20' if dragon else 'e8b450' if duck else 'ffde55')
+        oval(spine,(0,.15,.111),(.123,.122,.041),'1b1a20' if dragon else 'e8b450' if duck else animal['belly'] if animal else 'ffde55')
         for y,z in [(.406,0),(.348,-.144),(.234,-.23),(.096,-.249)]:
-            if not duck: oval(head,(0,y,z),(.046,.099,.068),accent,.71)
+            if not costume or (animal and animal.get('spikes')): oval(head,(0,y,z),(.046,.099,.068),accent,.71)
         oval(spine,(0,.098,-.168),(.077,.061,.124),coat)
 elif hero=='astronaut':
     oval(head,(0,.114,0),(.332,.309,.283),white,.83)
@@ -786,6 +809,23 @@ elif hero=='pirate':
     for k in [-1,0,1]:
         oval(spine,(k*.123,.133+k*.085,-.149),(.018,.046,.05),gold,.57,.6)
     oval(spine,(.136,.227,-.149),(.014,.033,.036),glass,.67,.6)
+elif hero=='dino' and animal:
+    kind=animal['tail']
+    if kind in ('thin','long','tuft','ringed','thick','bushy'):
+        w={'thin':.02,'long':.022,'tuft':.016,'ringed':.04,'thick':.045,'bushy':.05}[kind]
+        pts=[(0,.091,-.165),(.02,.07,-.26),(.06,.06,-.31),(.11,.08,-.36),(.15,.12,-.39)]
+        if kind=='long': pts+= [(.18,.18,-.41),(.19,.24,-.40)]
+        tube('tail',spine,pts,w,w,animal['coat'])
+        tip=pts[-1]
+        if kind=='ringed':
+            for q in pts[1:4]: oval(spine,q,(w*1.15,w*1.15,w*1.15),'f2d6c0',.8)
+        if kind=='tuft': oval(spine,tip,(.035,.045,.035),'2a1418',.8)
+        if kind=='bushy': oval(spine,tip,(.06,.06,.06),animal['edge'],.8)
+        if animal.get('spikes'):
+            for q in pts[:4]: oval(spine,(q[0],q[1]+w,q[2]),(.012,.026,.02),animal['edge'],.7)
+    elif kind=='fluke':
+        tube('tail',spine,[(0,.091,-.165),(0,.08,-.24),(0,.1,-.3)],.035,.03,animal['coat'])
+        for s_ in sides: oval(spine,(s_*.05,.11,-.32),(.06,.015,.035),animal['coat'],.8,s_*.3)
 elif hero=='dino' and duck:
     # A short perky duck tail.
     oval(spine,(0,.09,-.18),(.07,.05,.08),coat,.8,0)
@@ -863,9 +903,9 @@ elif hero=='cat':
 elif hero=='dino':
     for s in sides:
         # Headphones (Dragon Kun) or the dino's ear frills.
-        oval(head,(s*.306,.093,.03),(.061,.102,.089),'202026' if dragon or duck else 'fc5631',.84)
-        oval(head,(s*.357,.093,.03),(.02,.077,.064),'ff8a1el' if dragon or duck else gold)
-        oval(head,(s*.37,.093,.03),(.018,.053,.047),'2a2a30' if dragon or duck else 'e83e14')
+        oval(head,(s*.306,.093,.03),(.061,.102,.089),animal['hp'] if animal else '202026' if dragon or duck else 'fc5631',.84)
+        oval(head,(s*.357,.093,.03),(.02,.077,.064),animal['hpl'] if animal else 'ff8a1el' if dragon or duck else gold)
+        oval(head,(s*.37,.093,.03),(.018,.053,.047),animal['hp'] if animal else '2a2a30' if dragon or duck else 'e83e14')
 
 def crown(cy):
     # A floating crown above the head (both new heroes have one on their sheets).
@@ -910,6 +950,96 @@ if kid:
         oval(spine,(side*.16,.265,.06),(.012,.035,.03),'2fe6ffl')
     line(spine,[(-.13,.29,.06),(-.08,.32,-.06),(0,.33,-.1),(.08,.32,-.06),(.13,.29,.06)],.012,'1c2240')
     pass  # no crown in game
+
+if animal:
+    A=animal; C=A['coat']; E=A['edge']
+    ears=A.get('ears')
+    for side in sides:
+        if ears in ('point','point_white'):
+            loft(head,[(.40,.07,.05,side*.17,.0),(.47,.045,.03,side*.2,-.01),(.55,.006,.006,side*.23,-.02)],C)
+            oval(head,(side*.185,.45,.035),(.035,.05,.01),'f4f0ea' if ears=='point_white' else '2a2028',.8)
+        elif ears in ('round','round_white'):
+            oval(head,(side*.2,.42,.0),(.07,.07,.04),C,.85)
+            oval(head,(side*.2,.42,.03),(.045,.045,.02),'f2f2f2' if ears=='round_white' else E,.85)
+        elif ears=='side':
+            oval(head,(side*.27,.32,.04),(.07,.03,.04),C,.85,side*.3)
+    if A.get('horns'):
+        for side in sides:
+            loft(head,[(.38,.04,.04,side*.2,.02),(.44,.03,.03,side*.27,.02),(.52,.006,.006,side*.29,.0)],'e2d6b0')
+    if A.get('fin'):
+        oval(head,(0,.47,-.04),(.025,.1,.08),C,.8,0)
+        for side in sides: oval(spine,(side*.2,.08,.0),(.12,.03,.06),C,.8,side*.6)
+    top=A.get('top')
+    if top=='snake':
+        # Snake head over the hood: eyes on top and two fangs over the face.
+        oval(head,(0,.33,.2),(.2,.07,.1),E,.7)
+        for side in sides:
+            oval(head,(side*.12,.4,.13),(.06,.05,.05),'ffe24a',.8)
+            oval(head,(side*.12,.405,.17),(.012,.04,.012),'1a1a10')
+            loft(head,[(.28,.02,.014,side*.08,.27),(.2,.002,.002,side*.08,.275)],white)
+    elif top=='redpanda':
+        oval(head,(0,.34,.17),(.2,.08,.09),'f4ece4',.75)
+        for side in sides:
+            oval(head,(side*.09,.37,.24),(.022,.026,.012),dark)
+            oval(head,(side*.12,.31,.24),(.04,.025,.01),'f4ece4')
+        oval(head,(0,.33,.26),(.02,.014,.01),dark)
+    elif top=='badger':
+        for y,z in [(.395,-.08),(.405,.0),(.385,.08),(.35,.14),(.3,.18)]: oval(head,(0,y,z),(.05,.03,.06),'f2f2f2',.8)
+        oval(head,(0,.31,.24),(.03,.02,.015),dark)
+        for side in sides: oval(head,(side*.1,.36,.22),(.02,.024,.01),dark)
+    elif top=='bull':
+        oval(head,(0,.33,.22),(.12,.06,.06),'8a3a46',.8)
+        ring(head,0,.29,.27,.03,.025,.006,gold)
+        for side in sides:
+            oval(head,(side*.04,.34,.27),(.012,.012,.008),dark)
+            oval(head,(side*.11,.4,.18),(.018,.02,.01),dark)
+        for x in (-.03,0,.03): oval(head,(x,.45,.06),(.03,.05,.03),'3a1a1e',.8)
+    if A.get('mask'):
+        # Cover the face opening with the animal's face.
+        lower=A['belly'] if A['snout']=='orca' else E
+        oval(head,(0,.08,.21),(.222,.176,.075),C,.86)
+        if A['snout']=='orca':
+            oval(head,(0,.02,.235),(.2,.1,.06),'f1f4f8',.8)
+            line(head,[(-.15,.05,.27),(-.08,.02,.285),(0,.012,.29),(.08,.02,.285),(.15,.05,.27)],.008,'2a1a26')
+            for k in range(-5,6):
+                loft(head,[(.045+abs(k)*.003,.008,.006,k*.026,.285-abs(k)*.003),(.025+abs(k)*.003,.001,.001,k*.026,.287-abs(k)*.003)],white)
+        elif A['snout']=='croc':
+            oval(head,(0,.0,.3),(.15,.07,.12),E,.8)
+            for k in range(-4,5):
+                loft(head,[(.0,.009,.006,k*.03,.39),(-.03,.001,.001,k*.03,.395)],white)
+            for side in sides: oval(head,(side*.05,.04,.4),(.012,.008,.008),dark)
+        elif A['snout']=='wolf':
+            oval(head,(0,.01,.27),(.09,.06,.08),lower,.8)
+            oval(head,(0,.04,.335),(.03,.022,.02),'14141a')
+            for side in sides: loft(head,[(-.02,.012,.008,side*.04,.31),(-.06,.002,.002,side*.04,.31)],white)
+            oval(head,(0,-.07,.24),(.1,.04,.03),A['belly'],.8)
+        elif A['snout']=='bear':
+            oval(head,(0,.02,.27),(.09,.065,.06),A['belly'],.8)
+            oval(head,(0,.05,.32),(.03,.022,.015),'1a1210')
+            line(head,[(0,.03,.32),(0,-.01,.32)],.004,'1a1210')
+            line(head,[(0,.17,.29),(0,-.1,.28)],.004,E)
+        elif A['snout']=='cat':
+            oval(head,(0,.02,.27),(.07,.05,.05),E,.8)
+            oval(head,(0,.04,.315),(.02,.014,.01),'8a4ac0')
+        eyes=A.get('eyes')
+        for side in sides:
+            if eyes=='x':
+                oval(head,(side*.09,.12,.285),(.04,.04,.01),'ff9a3a',.8)
+                line(head,[(side*.09-.022,.1,.295),(side*.09+.022,.14,.295)],.006,'5a3018')
+                line(head,[(side*.09-.022,.14,.295),(side*.09+.022,.1,.295)],.006,'5a3018')
+            elif eyes=='orca':
+                oval(head,(side*.12,.12,.27),(.05,.03,.015),'f1f4f8',.8)
+                oval(head,(side*.1,.11,.28),(.022,.026,.01),'3a7cff')
+                oval(head,(side*.1,.11,.287),(.01,.012,.005),'101018')
+            elif eyes=='croc':
+                oval(head,(side*.1,.17,.24),(.05,.04,.05),E,.8)
+                oval(head,(side*.1,.17,.285),(.03,.026,.012),'ff9a1e')
+                oval(head,(side*.1,.17,.295),(.006,.02,.004),'101010')
+            elif eyes:
+                # Glowing, slightly angry eyes.
+                oval(head,(side*.09,.12,.283),(.045,.03,.012),eyes,.8,-side*.25)
+                oval(head,(side*.09,.12,.29),(.018,.018,.006),'fff2c0l')
+                line(head,[(side*.04,.16,.29),(side*.14,.14,.285)],.008,C)
 
 def bake():
     # Vertex ambient occlusion in rest pose. Sample a depth atlas from a
