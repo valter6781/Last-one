@@ -1,4 +1,13 @@
 "use strict";
+// Stop the page from zooming on phones (double tap, pinch, focusing an input).
+for (const name of ["gesturestart","gesturechange","gestureend"]) document.addEventListener(name, e => e.preventDefault(), {passive:false});
+let lastTap = 0;
+document.addEventListener("touchend", e => {
+  const now = Date.now();
+  if (now - lastTap < 320 && !e.target.closest?.("input,select,textarea")) e.preventDefault();
+  lastTap = now;
+}, {passive:false});
+document.addEventListener("touchmove", e => { if (e.touches.length > 1 && !e.target.closest?.("#arena")) e.preventDefault(); }, {passive:false});
 
 const byId = id => document.getElementById(id);
 const canvas = byId("arena");
@@ -60,6 +69,13 @@ if (tg) {
   // lockOrientation would pin whatever way the phone is held now (often upright), so leave rotation free.
   try { tg.unlockOrientation?.(); } catch {}
   tg.setHeaderColor?.("#140b2c"); tg.setBackgroundColor?.("#140b2c");
+  // Keep the HUD below Telegram's own Close / menu buttons in full screen.
+  const inset=()=>{
+    const top=(tg.safeAreaInset?.top||0)+(tg.contentSafeAreaInset?.top||0);
+    document.documentElement.style.setProperty("--tg-top",top+"px");
+  };
+  inset();
+  tg.onEvent?.("safeAreaChanged",inset);tg.onEvent?.("contentSafeAreaChanged",inset);tg.onEvent?.("fullscreenChanged",inset);
   const start = tg.initDataUnsafe?.start_param || "";
   const [code, size, race] = start.split("_");
   if (/^f-[a-z0-9]{1,20}$/i.test(code || "") && !params.get("room")) {
@@ -424,12 +440,33 @@ function updateFriends(data){
   if(!data.lobby)return;
   const host=data.host===you;
   const list=byId("friends-list");
-  const names=data.fighters.filter(f=>!f.bot).map(f=>(f.id===data.host?"👑 ":"")+f.name+(f.id===you?" (ты)":""));
-  const text=names.join("\n");
+  const people=data.fighters.filter(f=>!f.bot).sort((a,b)=>Number(b.id===data.host)-Number(a.id===data.host)||a.id-b.id);
+  const names=people.map(f=>f.name);
+  // One card per player with their fighter, plus empty seats that wait for friends.
+  const seats=Math.min(data.capacity,Math.max(people.length+1,Math.min(data.capacity,6)));
+  const text=people.map(f=>[f.id,f.name,f.skin,f.flag].join(":")).join("|")+"/"+seats+"/"+data.host;
   if(list.dataset.text!==text){
     list.dataset.text=text;
-    list.replaceChildren(...names.map(n=>{const li=document.createElement("li");li.textContent=n;return li;}));
+    const cards=people.map(f=>{
+      const li=document.createElement("li");
+      const pic=document.createElement("canvas");pic.width=pic.height=96;
+      const portrait=portraits[f.skin??0]||portraits[0];
+      if(portrait) pic.getContext("2d").drawImage(portrait.canvas,37,10,142,142,0,0,96,96);
+      const name=document.createElement("b");name.textContent=f.name;
+      const tag=document.createElement("small");
+      tag.textContent=f.id===data.host?"👑 Хост":f.id===you?"Ты":"Готов";
+      if(f.id===you) li.classList.add("me");
+      li.append(pic,name,tag);
+      return li;
+    });
+    for(let i=people.length;i<seats;i++){
+      const li=document.createElement("li");li.className="empty";
+      const dot=document.createElement("i");const b=document.createElement("b");b.textContent="Ждём…";
+      li.append(dot,b);cards.push(li);
+    }
+    list.replaceChildren(...cards);
   }
+  byId("friends-hint").textContent=people.length<2?"Отправь ссылку друзьям. Как только кто-то зайдёт, он появится здесь.":"Ботов нет, играете только вы. Можно звать ещё.";
   const start=byId("friends-start");
   start.hidden=!host;
   byId("friends-wait").hidden=host;
@@ -440,9 +477,8 @@ function updateFriends(data){
 function goLandscape(){
   if(!coarse)return;
   const el=document.documentElement;
-  const lock=()=>screen.orientation?.lock?.("landscape").catch(()=>{});
-  if(!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen({navigationUI:"hide"}).then(lock,()=>{});
-  else lock();
+  // Full screen only; the phone may be held either way (upright is the usual way).
+  if(!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen({navigationUI:"hide"}).catch(()=>{});
 }
 byId("rotate-go").addEventListener("click",goLandscape);
 byId("rotate-skip").addEventListener("click",()=>document.body.classList.add("portrait-ok"));

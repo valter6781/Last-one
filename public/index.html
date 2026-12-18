@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#140b2c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -87,7 +87,7 @@
     <div class="mode">
       <img src="/art/map-lava-hex.png" alt="">
       <span><small id="map-title">Три этажа</small><select id="mode" aria-label="Режим игры"><option value="survive">Выживание</option><option value="race">Забег</option></select></span>
-      <select id="capacity" aria-label="Число игроков"><option value="4">4 игрока</option><option value="8">8 игроков</option><option value="20" selected>20 игроков</option></select>
+      <select id="capacity" aria-label="Число игроков"><option value="4">4 игрока</option><option value="8" selected>8 игроков</option><option value="20">20 игроков</option></select>
     </div>
     <button type="submit" id="start-game">Играть <svg viewBox="0 0 40 40"><path d="m5 5 15 15L5 35h10l15-15L15 5zm16 0 15 15-15 15h5l14-15L26 5z"/></svg></button>
   </form>
@@ -105,14 +105,18 @@
     <div class="match-top-actions"><button type="button" id="camera-home" title="Вернуть камеру за спину (R)" aria-label="Вернуть камеру за спину"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/></svg></button><div id="match-camera"></div><button id="match-invite" type="button">Пригласить</button><button type="button" id="match-settings" title="Управление" aria-label="Настройки управления">⚙</button><button id="leave-match" type="button">Выйти</button></div>
     <p id="match-status" role="status" hidden></p>
     <output id="countdown" aria-label="Секунд до начала" hidden></output>
-    <section id="friends-panel" hidden aria-label="Комната друзей">
-      <h2>Комната друзей</h2>
-      <small id="friends-title"></small>
-      <ul id="friends-list"></ul>
-      <p class="hint">Отправь ссылку друзьям. Ботов нет, играете только вы.</p>
-      <button type="button" id="friends-share">Позвать друзей</button>
-      <button type="button" id="friends-start" hidden>Старт</button>
-      <p id="friends-wait">Ждём, когда хост нажмёт «Старт»…</p>
+    <section id="friends-panel" hidden aria-label="Комната ожидания">
+      <div class="wr-card">
+        <h2>Комната ожидания</h2>
+        <small id="friends-title"></small>
+        <ul id="friends-list"></ul>
+        <p class="hint" id="friends-hint">Отправь ссылку друзьям. Ботов нет, играете только вы.</p>
+        <div class="wr-actions">
+          <button type="button" id="friends-share">Позвать друзей</button>
+          <button type="button" id="friends-start" hidden>Старт</button>
+        </div>
+        <p id="friends-wait">Ждём, когда хост нажмёт «Старт»…</p>
+      </div>
     </section>
     <p id="toast" hidden role="status"></p>
     <div id="rotate-hint" role="dialog" aria-label="Поверни телефон">

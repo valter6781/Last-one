@@ -4000,8 +4000,10 @@ void main() {
         color+=vec3(.07,.26,.55)*exp(-length(d-vec3(.65,0.,-.76))*2.1);
         vec3 pole=d*vec3(6.,1.7,6.);
         float ribbon=n(pole+vec3(.09*wind,0.,wind*.12));
-        float aurora=exp(-10.*abs(h+.13-.37*ribbon))*(.15+.85*ribbon);
-        color+=vec3(.023,.39,.47)*aurora*(.25+.43*d.x+.32*abs(d.z));
+        if(!low){
+          float aurora=exp(-10.*abs(h+.13-.37*ribbon))*(.15+.85*ribbon);
+          color+=vec3(.023,.39,.47)*aurora*(.25+.43*d.x+.32*abs(d.z));
+        }
         float stars=n(floor(d*325.)+.5);
         float st=length(fract(d*325.)-.5);
         color+=vec3(.9,.72,1.)*step(.988,stars)*(1.-smoothstep(.07,.42,st))*(.62+.37*sin(time*1.62+stars*2800.));
@@ -4013,7 +4015,7 @@ void main() {
         vec3 p=d+cameraPosition*.000102;
         vec3 q=p*vec3(7.1,12.7,7.1)+vec3(wind*.6,0.,wind*.19);
         float billow=clouds(q+vec3(0.,n(q*.64+time*.034),0.));
-        float nearCloud=clouds(p*vec3(12.,19.,12.)+vec3(-wind,.05*wind,.28*wind));
+        float nearCloud=low?0.:clouds(p*vec3(12.,19.,12.)+vec3(-wind,.05*wind,.28*wind));
         float cover=billow-.505-h*.75;
         float nearCover=nearCloud-.59-h*.76;
         vec3 lightCol=mix(vec3(.42,.24,.99),vec3(1.,.36,.138),min(1.,heat*2.35));
@@ -4023,7 +4025,7 @@ void main() {
         color=mix(color,upper,smoothstep(-.082,.053,cover)*.8);
         vec3 lower=mix(vec3(.095,.049,.33)+lightCol*.30,vec3(.034,.013,.14),smoothstep(-.04,.27,nearCover));
         lower+=lightCol*.25*exp(-abs(nearCover)*21.);
-        color=mix(color,lower,smoothstep(-.048,.059,nearCover)*.92);
+        if(!low) color=mix(color,lower,smoothstep(-.048,.059,nearCover)*.92);
         color=mix(color,vec3(.023,.009,.073),smoothstep(.4,.99,-d.y));
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>

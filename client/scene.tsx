@@ -122,6 +122,7 @@ class Arena3D {
   private lastSize="";
   private fpsFrames=0;
   private fpsSince=0;
+  private slowFrames=0;
 
   constructor(private readonly canvas:HTMLCanvasElement,private readonly art:ArenaAssets) {
     this.renderer=new T.WebGLRenderer({canvas,antialias:quality!=="low",alpha:true,powerPreference:"high-performance"});
@@ -304,6 +305,9 @@ class Arena3D {
     this.lastSize=w+"/"+h;
     this.renderer.setSize(w,h,false);
     this.camera.aspect=w/h;
+    // On an upright phone widen the view so the arena keeps about the same width as in landscape.
+    const narrow=w/h<1.25;
+    this.camera.fov=narrow?Math.min(66,2*Math.atan(Math.tan(39*Math.PI/360)*1.25/(w/h))*180/Math.PI):39;
     this.camera.updateProjectionMatrix();
   }
 
@@ -450,6 +454,14 @@ class Arena3D {
       const fps=this.fpsSince?Math.round(this.fpsFrames*1000/(now-this.fpsSince)):0;
       const meter=document.getElementById("render-meter");
       if(meter&&fps>0) meter.textContent=`${fps} FPS · ${this.renderer.info.render.calls} вызовов`;
+      // Two slow seconds in a row: step the graphics down automatically.
+      this.slowFrames=fps>0&&fps<40?this.slowFrames+1:0;
+      if(this.slowFrames>=2 && quality!=="low"){
+        quality=quality==="high"?"medium":"low";
+        this.slowFrames=0;
+        try{localStorage.setItem("last-one-quality",quality);}catch{/* optional */}
+        window.dispatchEvent(new CustomEvent("last-one-quality",{detail:quality}));
+      }
       this.fpsSince=now;
       this.fpsFrames=0;
     }
@@ -809,6 +821,11 @@ class Arena3D {
 
 function RenderSettings() {
   const [selected,setSelected]=useState(quality);
+  useEffect(()=>{
+    const sync=(e:Event)=>setSelected((e as CustomEvent).detail as Quality);
+    window.addEventListener("last-one-quality",sync);
+    return ()=>window.removeEventListener("last-one-quality",sync);
+  },[]);
   const [camera,setCamera]=useState(cameraMode);
   const [phones,setPhones]=useState(headsetEnabled);
   const matchCamera=document.getElementById("match-camera");

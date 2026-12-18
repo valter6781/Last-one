@@ -123,22 +123,33 @@
   .shop-item .item-icon{width:32px;height:35px;font-size:22px}
 }
 
-/* Friends room: shown while the room waits for the host. */
-#friends-panel{position:absolute;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);width:min(340px,88vw);max-height:84dvh;overflow:auto;padding:16px 18px;border-radius:18px;background:#1d1340f0;border:1px solid #b48bffa8;box-shadow:0 18px 60px #05021ab0;color:#fff;text-align:center}
+/* Waiting room for friends: full screen until the host presses Start. */
+#friends-panel{position:fixed;inset:0;z-index:15;display:flex;align-items:center;justify-content:center;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));background:radial-gradient(circle at 50% 30%,#3b2380d9,#0d0720f2);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;text-align:center}
 #friends-panel[hidden],#friends-panel [hidden]{display:none!important}
-#friends-panel h2{margin:0;font-size:20px}
-#friends-panel small{color:#c9b8ff}
-#friends-list{list-style:none;margin:10px 0;padding:0;display:grid;gap:5px;max-height:30dvh;overflow:auto}
-#friends-list li{background:#2c1f5c;border-radius:10px;padding:7px 10px;font-weight:800;font-size:14px}
+.wr-card{width:min(560px,100%);max-height:100%;overflow:auto;padding:16px 18px;border-radius:20px;background:#1d1340f2;border:1px solid #b48bffa8;box-shadow:0 18px 60px #05021ab0}
+#friends-panel h2{margin:0;font-size:22px}
+#friends-panel small#friends-title{color:#c9b8ff;font-weight:700}
+#friends-list{list-style:none;margin:12px 0 8px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+#friends-list li{display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 4px;border-radius:14px;background:#2c1f5c;border:1px solid #6f58c4;min-width:0}
+#friends-list li.me{border-color:#ffd75a;box-shadow:0 0 0 2px #ffd75a44}
+#friends-list canvas{width:56px;height:56px;border-radius:50%;background:#3d2b7a}
+#friends-list b{font-size:13px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#friends-list li small{font-size:11px;color:#ffe08a}
+#friends-list li.empty{background:none;border-style:dashed;opacity:.75}
+#friends-list li.empty i{width:56px;height:56px;border-radius:50%;border:2px dashed #8f78d6;animation:wr-wait 1.6s ease-in-out infinite}
+@keyframes wr-wait{50%{opacity:.35;transform:scale(.92)}}
 #friends-panel .hint,#friends-wait{font-size:13px;color:#d9cdff;margin:6px 0}
-#friends-panel button{display:block;width:100%;margin-top:8px;min-height:44px;border-radius:12px;font-weight:900;font-size:16px;border:1px solid #cbb6ff;background:#3b2a80;color:#fff}
-#friends-start{background:linear-gradient(#ffd75a,#ff9a17)!important;color:#3a1500!important;border-color:#ffe9a8!important;font-size:20px!important}
-@media (max-height:480px){#friends-panel{padding:10px 14px}#friends-list{max-height:22dvh}#friends-panel button{min-height:38px;margin-top:6px}}
+.wr-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.wr-actions button{min-height:46px;border-radius:12px;font-weight:900;font-size:16px;border:1px solid #cbb6ff;background:#3b2a80;color:#fff}
+#friends-start{background:linear-gradient(#ffd75a,#ff9a17);color:#3a1500;border-color:#ffe9a8;font-size:19px}
+.wr-actions:has(#friends-start[hidden]){grid-template-columns:1fr}
+body.friends-lobby .match-controls,body.friends-lobby #pad-zone,body.friends-lobby #match-status,body.friends-lobby #nameplates{visibility:hidden}
+@media (max-height:480px){.wr-card{padding:10px 14px}#friends-panel h2{font-size:18px}#friends-list{grid-template-columns:repeat(auto-fill,minmax(80px,1fr));margin:8px 0 4px}#friends-list canvas,#friends-list li.empty i{width:40px;height:40px}.wr-actions button{min-height:40px}}
 
 /* Phones held upright during a match: ask to rotate. */
 #rotate-hint{display:none}
 @media (orientation:portrait) and (pointer:coarse){
-  body.in-match:not(.portrait-ok):not(.friends-lobby) #rotate-hint{display:flex;position:fixed;inset:0;z-index:20;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;background:#130a2bf2;color:#fff;text-align:center}
+  body.never-rotate-hint #rotate-hint{display:flex;position:fixed;inset:0;z-index:20;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;background:#130a2bf2;color:#fff;text-align:center}
   #rotate-hint strong{font-size:22px}
   #rotate-hint span{font-size:15px;color:#d8ccff}
   #rotate-hint button{min-height:46px;min-width:220px;border-radius:14px;font-weight:900;font-size:16px;border:1px solid #ffe9a8;background:linear-gradient(#ffd75a,#ff9a17);color:#3a1500}
@@ -163,7 +174,7 @@
 #touch-panel details{margin-top:6px}
 #touch-panel summary{cursor:pointer;font-weight:800;color:#d8ccff;padding:6px 0}
 /* Phone landscape: keep only the essentials at the top. Camera and invite live in the gear menu / friends room. */
-@media (pointer:coarse) and (orientation:landscape){
+@media (pointer:coarse){
   .in-match #match-camera,.in-match #match-invite,.in-match #camera-home{display:none}
   .in-match #fighter-card{display:none}
   .in-match #match-settings{font-size:20px;min-width:44px;min-height:40px}
@@ -173,3 +184,8 @@
 body.telegram #rotate-go{display:none}
 .telegram .in-match main,.telegram.in-match main{padding-top:env(safe-area-inset-top)}
 #toast.bad{background:#c8322cf0}
+/* No accidental zoom on phones */
+html,body{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+@media (pointer:coarse){input,select,textarea{font-size:16px!important}}
+body.telegram .match-hud,body.telegram .match-top-actions,body.telegram main>header{margin-top:var(--tg-top,0px)}
+body.telegram #lobby{padding-top:var(--tg-top,0px)}

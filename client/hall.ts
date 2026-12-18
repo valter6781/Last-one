@@ -59,7 +59,7 @@ export class ChampionHall {
       this.yaw=-.32;
     }
     const aspect=this.canvas.clientWidth/Math.max(1,this.canvas.clientHeight);
-    const size=Math.max(index===9?126:119,(finish?90:72)/aspect);
+    const size=Math.max(index===9?126:119,(finish?110:96)/aspect);
     const bottom=aspect<.81?.664:.71;
     this.camera.top=size*bottom;
     this.camera.bottom=-size*(1-bottom);
