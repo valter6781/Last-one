@@ -70,11 +70,16 @@ function prepareAnimatedPack(scene:T.Group){
     for(const child of children) parent.attach(child);
   }
 }
+// Loading progress for the start screen (models counted as they finish).
+const progress={total:0,done:0};
+const report=()=>window.dispatchEvent(new CustomEvent("last-one-loading",{detail:{...progress}}));
 export async function loadModel(config:ModelConfig,kind:Parameters<PreparePrototype>[2],prepare:PreparePrototype):Promise<LoadedModel>{
   const url="/assets/models/"+config.file+(config.file.startsWith("royale/")?"?v=islands-12":"");
   let request=cache.get(url);
   if(!request){
+    progress.total++;report();
     request=loader.loadAsync(url).catch(error=>{cache.delete(url);throw error;});
+    request.then(()=>{progress.done++;report();},()=>{});
     cache.set(url,request);
   }
   try{

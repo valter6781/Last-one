@@ -273,3 +273,13 @@ body.force-landscape #friends-panel.public #friends-hint,#friends-panel.public #
 body.force-landscape #friends-panel.public .wr-card,#friends-panel.public .wr-card{display:block!important}
 /* Mode card on phones: keep "Выживание" and the player count readable */
 @media (max-height:520px){#lobby .mode select{font-size:13px!important;min-width:118px;padding-right:18px!important}}
+
+/* In-game list that replaces the iOS select pop-up inside the phone shell */
+html.embedded select{pointer-events:none}
+.pick-shade{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#07031acc}
+.pick-box{display:flex;flex-direction:column;gap:6px;min-width:220px;max-width:80vw;max-height:86vh;overflow:auto;padding:14px;border-radius:16px;background:#22165a;border:1px solid #b48bff;box-shadow:0 18px 50px #000a;color:#fff}
+.pick-box b{font-size:15px;text-align:center;margin-bottom:4px;color:#d9cdff}
+.pick-box button{min-height:42px;border-radius:11px;border:1px solid #7a63cf;background:#2e2170;color:#fff;font-weight:800;font-size:16px}
+.pick-box button.on{border-color:#ffd75a;background:#3a2a10;color:#ffe08a}
+/* Loading percentage is visible on phones while the models download */
+html.embedded body:not(.in-match) #status:not(:empty){display:block!important;position:fixed;left:50%;top:auto;bottom:78px;transform:translateX(-50%);z-index:5;margin:0;padding:6px 14px;border-radius:12px;background:#140b2ce6;color:#fff;font-weight:800;font-size:14px;pointer-events:none}

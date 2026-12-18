@@ -914,15 +914,21 @@ async function start(){
   const status=document.getElementById("status");
   const canvas=document.querySelector<HTMLCanvasElement>("#arena");
   if(lobby) lobby.disabled=true;
-  if(status) status.textContent="Загружаем 3D-модели LAVA HEX…";
+  if(status) status.textContent="Загрузка… 0%";
+  const onProgress=(e:Event)=>{
+    const {done,total}=(e as CustomEvent).detail as {done:number;total:number};
+    if(status && total) status.textContent="Загрузка… "+Math.round(done*100/total)+"%";
+  };
+  window.addEventListener("last-one-loading",onProgress);
   try {
     if(!canvas) throw new Error("Игровая сцена недоступна.");
     const art=await loadArena(preparePrototype);
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-4";
+    runtime.src="game.js?v=land-5";
     runtime.addEventListener("load",()=>{
+      window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;
       if(status) status.textContent="";
     });

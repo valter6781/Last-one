@@ -1075,6 +1075,20 @@ async fn play(mut socket: WebSocket, lobby: Shared, capacity: usize, code: Strin
     if empty { lobby.rooms.remove(&key); }
 }
 
+/// Pages always revalidate so a new deploy shows up at once; models, pictures and versioned
+/// scripts are kept by the phone for a day so the game opens quickly the second time.
+async fn cache_policy(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+    let path = req.uri().path().to_owned();
+    let versioned = req.uri().query().is_some_and(|q| q.contains("v="));
+    let mut res = next.run(req).await;
+    let page = path == "/" || path.ends_with(".html") || path.starts_with("/assets/config/") || path.starts_with("/season") || path.starts_with("/telegram");
+    let value = if page { "no-cache" }
+        else if versioned || path.starts_with("/assets/models/") || path.starts_with("/art/") { "public, max-age=86400" }
+        else { "no-cache" };
+    res.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static(value));
+    res
+}
+
 #[tokio::main]
 async fn main() {
     let lobby = Shared::default();
@@ -1110,9 +1124,9 @@ async fn main() {
         .with_state(lobby)
         .merge(telegram_routes)
         .fallback_service(ServeDir::new("public"))
-        // Always revalidate, so Telegram and phones pick up a new version right after a deploy.
-        .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
-            axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-cache")));
+        .layer(axum::middleware::from_fn(cache_policy))
+        // Models and scripts are sent compressed: much faster on mobile data.
+        .layer(tower_http::compression::CompressionLayer::new());
     // LAST_ONE_ADDR wins; hosting platforms pass PORT and need all interfaces.
     let address = std::env::var("LAST_ONE_ADDR").ok()
         .or_else(|| std::env::var("PORT").ok().map(|port| format!("0.0.0.0:{port}")))
