@@ -341,7 +341,8 @@ fn lava_hex(large: bool) -> Vec<Tile> {
 
 const STOREY:f32=185.;
 const NEVER:u32=u32::MAX;
-const DROP:u8=14;
+// A readable fall to the next floor (about 0.8 s).
+const DROP:u8=24;
 fn arena(large:bool)->Vec<Tile>{
     let mut all=lava_hex(large);
     for level in 1..=2 {

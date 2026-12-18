@@ -330,10 +330,15 @@ byId("lobby").addEventListener("submit", event => {
       for(const [i,deadline] of data.breaking||[]) if(roomTiles[i])roomTiles[i].falls_at=deadline;
       data.tiles ??= roomTiles;
       document.body.classList.add("in-match");
+      const before = latest?.fighters?.find(f => f.id === you);
       previous = latest && data.tick >= latest.tick ? latest : null;
       latest = data;
       receivedAt = performance.now();
       const player = data.fighters.find(fighter => fighter.id === you);
+      if (player && before && !data.race) {
+        if ((player.layer||0) > (before.layer||0)) toast("⬇ Этаж "+((player.layer||0)+1)+" · "+["Кристалл","Лёд","Магма"][player.layer||0]);
+        else if (before.alive && !player.alive && !data.over) toast("🔥 Ты упал в лаву",true);
+      }
       updateRoundHud(data,player);
       if (player) showFighter(player.skin ?? skin);
       const waiting = data.starts_in > 0;
@@ -401,8 +406,8 @@ byId("lobby").addEventListener("submit", event => {
 
 
 let seenFriends=0;
-function toast(text){
-  const t=byId("toast");t.textContent=text;t.hidden=false;
+function toast(text,bad=false){
+  const t=byId("toast");t.textContent=text;t.hidden=false;t.classList.toggle("bad",bad);
   clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.hidden=true,2600);
 }
 function updateFriends(data){

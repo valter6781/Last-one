@@ -6,7 +6,7 @@ import type {Motion,Placement} from "./arena-assets";
 import {Course,type Gate} from "./course";
 import {ChaseCamera} from "./chase";
 import {ChampionHall} from "./hall";
-import {caldera,shelves} from "./caldera";
+import {caldera,shelves,wallFocus} from "./caldera";
 import {makeLava,preparePrototype} from "./render-materials";
 import {useEffect,useState} from "react";
 import {createRoot} from "react-dom/client";
@@ -35,6 +35,7 @@ function clonePart(part:ModelPart){
 
 type ArenaAssets=Awaited<ReturnType<typeof loadArena>>;
 const WHITE=new T.Color(1,1,1);
+const FALL_VIEW=1900;
 // The next floor down is drawn darker so the floor you stand on reads clearly.
 const BELOW=new T.Color(.34,.3,.42);
 const tier = {low:{dpr:1,embers:18,shadow:0},medium:{dpr:1.35,embers:40,shadow:512},high:{dpr:1.75,embers:70,shadow:1024}};
@@ -72,6 +73,8 @@ class Arena3D {
   private readonly scenery=new T.Group();
   private readonly course=new Course();
   private layer=0;
+  private deathAt=0;
+  private watchingFall=false;
   private readonly keyOffset=new T.Vector3(-250,490,400);
   private readonly molten=new T.Mesh(new T.CircleGeometry(352,64),makeLava());
   private readonly uplight=new T.PointLight(0xff682b,62000,590,2);
@@ -324,7 +327,12 @@ class Arena3D {
     const finisher=frame.race && frame.fighters.find(f=>f.id===frame.you && f.place);
     if(finisher){this.showHero(finisher.skin??0,now,true);return;}
     const large=frame.capacity===20 && !frame.race;
-    const target=frame.fighters.find(f=>f.alive&&f.id===frame.you)??frame.fighters.find(f=>f.alive);
+    const me=frame.fighters.find(f=>f.id===frame.you);
+    if(me?.alive) this.deathAt=0;
+    else if(me && !this.deathAt && this.actors.get(me.id)?.seenAlive) this.deathAt=now;
+    // For a moment after your fall the camera stays with you, then switches to the survivors.
+    this.watchingFall=Boolean(me && !me.alive && this.deathAt && now-this.deathAt<FALL_VIEW);
+    const target=this.watchingFall?me:frame.fighters.find(f=>f.alive&&f.id===frame.you)??frame.fighters.find(f=>f.alive);
     this.layer=target?.layer??this.layer;
     const floor=target?.elevation??-185*this.layer;
     this.course.root.visible=!!frame.race;
@@ -360,6 +368,7 @@ class Arena3D {
     this.molten.material.uniforms.clock.value=t;
     let particleCount=tier[quality].embers;
     this.updateCamera(frame);
+    wallFocus.value.copy(this.focus);
     for(const batch of this.tileBatches) for(const {mesh} of batch) mesh.count=0;
     for(const tile of frame.tiles){
       // Show the current floor and only the one directly beneath it.
@@ -490,6 +499,16 @@ class Arena3D {
   private previewing=false;
 
   private updateCamera(frame:Frame){
+    if(this.watchingFall && !this.previewing){
+      // Hold the camera where it was and watch the fighter drop into the lava.
+      const mine=frame.you===undefined?undefined:this.actors.get(frame.you);
+      if(mine){
+        this.focus.lerp(mine.root.position,.12);
+        this.camera.lookAt(this.focus);
+        this.lastCameraFrame=frame.now;
+        return;
+      }
+    }
     const player=frame.fighters.find(f=>f.id===frame.you&&f.alive);
     if(this.previewing){
       this.camera.position.set(0,315,388);
@@ -670,7 +689,7 @@ class Arena3D {
     if(f.alive) {a.fall=undefined;a.seenAlive=true;}
     else if(a.seenAlive&&a.fall===undefined) a.fall=frame.now;
     const falling=a.fall===undefined?0:(frame.now-a.fall)/1000;
-    a.root.visible=f.alive||(a.seenAlive&&falling<.59);
+    a.root.visible=f.alive||(a.seenAlive&&falling<1.6);
     const air=f.air??0;
     const airFrame=(old.air??0)>=air ? T.MathUtils.lerp(old.air??0,air,frame.alpha):air;
     const jump=T.MathUtils.lerp(old.lift??0,f.lift??0,frame.alpha);
@@ -693,14 +712,16 @@ class Arena3D {
     const step=frame.now*(moving?.022:.006)+f.id;
     const bounce=win?Math.abs(Math.sin(step*2))*15:air?0:moving?Math.abs(Math.sin(step))*7:Math.sin(step)*1.3;
     const floor=T.MathUtils.lerp(old.elevation??0,f.elevation??0,frame.alpha);
-    a.root.position.set(old.x+dx*frame.alpha,floor+1+jump+(next?(motion==="run"?Math.abs(Math.sin((a.action?.time??0)*2*Math.PI/.43))*4.5:win?bounce:0):bounce)-290*falling*falling,old.y+dz*frame.alpha);
+    a.root.position.set(old.x+dx*frame.alpha,floor+1+jump+(next?(motion==="run"?Math.abs(Math.sin((a.action?.time??0)*2*Math.PI/.43))*4.5:win?bounce:0):bounce)-Math.min(150*falling*falling,420),old.y+dz*frame.alpha);
     if(f.id<0) a.angle=-f.x*.002+.13*Math.sin(step*.23);
     if(chasing) a.angle=this.chase.facing;
     else if(moving&&f.alive){
       const target=Math.atan2(dx,dz);
       a.angle+=Math.atan2(Math.sin(target-a.angle),Math.cos(target-a.angle))*(1-Math.exp(-dt*17));
     }
-    a.root.rotation.set(0,a.angle,falling*5);
+    a.root.rotation.set(falling*2.2,a.angle,falling*3);
+    if(falling>0) a.root.scale.setScalar(Math.max(.05,1-Math.max(0,falling-1.1)*1.9));
+    else if(a.root.scale.x!==1) a.root.scale.setScalar(1);
     if(next){
       a.rig.rotation.set(0,0,0);
       a.rig.scale.setScalar(1);

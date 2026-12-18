@@ -97,6 +97,8 @@ export function caldera(scene:T.Scene,studio=false){
 }
 
 const DEPTH=400;
+// Rock between the camera and the fighter is cut away so the wall never blocks the view.
+export const wallFocus={value:new T.Vector3()};
 export function shelves(){
   const group=new T.Group();
   const rock=new T.CylinderGeometry(.94,.7,1,6,4);
@@ -116,9 +118,10 @@ export function shelves(){
   rock.computeVertexNormals();
   const stone=new T.MeshStandardMaterial({vertexColors:true,roughness:.86,flatShading:true});
   stone.onBeforeCompile=s=>{
-    s.vertexShader="varying float altitude;\n"+s.vertexShader.replace("#include <project_vertex>",
-      "#include <project_vertex>\n altitude=(modelMatrix*instanceMatrix*vec4(position,1.)).y;");
-    s.fragmentShader="varying float altitude;\n"+s.fragmentShader.replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
+    s.uniforms.wallFocus=wallFocus;
+    s.vertexShader="varying float altitude;\nvarying vec3 wallPoint;\n"+s.vertexShader.replace("#include <project_vertex>",
+      "#include <project_vertex>\n wallPoint=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;\n altitude=wallPoint.y;");
+    s.fragmentShader="uniform vec3 wallFocus;\nvarying vec3 wallPoint;\nvarying float altitude;\n"+s.fragmentShader.replace("void main() {","void main() {\n if(distance(wallPoint,cameraPosition)<distance(wallFocus,cameraPosition)-45.) discard;").replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
       float heat=exp(-abs(altitude+396.)*.078);
       totalEmissiveRadiance+=vec3(.98,.062,.003)*heat*(.25+.17*normal.y);`);
   };

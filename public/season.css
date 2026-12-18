@@ -172,3 +172,4 @@
 #toast[hidden]{display:none}
 body.telegram #rotate-go{display:none}
 .telegram .in-match main,.telegram.in-match main{padding-top:env(safe-area-inset-top)}
+#toast.bad{background:#c8322cf0}
