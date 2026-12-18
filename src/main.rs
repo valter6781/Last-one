@@ -1034,6 +1034,11 @@ async fn play(mut socket: WebSocket, lobby: Shared, capacity: usize, code: Strin
             tokio::select! {
                 message = socket.recv() => match message {
                     Some(Ok(Message::Text(text))) => {
+                        // Round-trip probe for the client's movement prediction.
+                        if text.starts_with("{\"ping\"") {
+                            if socket.send(Message::Text(text.replacen("ping","pong",1).into())).await.is_err() { break; }
+                            continue;
+                        }
                         if let Ok(input) = serde_json::from_str::<Input>(&text) {
                             let mut lobby = lobby.lock().unwrap();
                             if let Some(fighter) = lobby.rooms.get_mut(&key).and_then(|room|

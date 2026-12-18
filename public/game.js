@@ -137,6 +137,37 @@ function movement() {
   }
   return [dx,dy];
 }
+// ---- Local prediction: your own fighter reacts at once; the server only nudges it back. ----
+let rtt = 160;
+const pred = {active:false,x:0,y:0,px:0,py:0,rx:0,ry:0,vx:0,vy:0,air:0,fx:0,fy:-1,at:0,dash:0};
+function predictionStep(x,y){
+  const me = latest?.fighters?.find(f=>f.id===you);
+  if(window.__noPred || !me || !me.alive || me.place || me.drop_ticks || latest.over || latest.starts_in>0 || latest.lobby){ pred.active=false; return; }
+  if(!pred.active){ Object.assign(pred,{active:true,x:me.x,y:me.y,px:me.x,py:me.y,rx:0,ry:0,vx:0,vy:0,air:0}); }
+  // Same movement rules as the server (5.45 on the ground, 6.85 in the air).
+  const len=Math.hypot(x,y), dir=len>1?[x/len,y/len]:[x,y];
+  if(Math.hypot(dir[0],dir[1])>.12){const l=Math.hypot(dir[0],dir[1]);pred.fx=dir[0]/l;pred.fy=dir[1]/l;}
+  const inAir=pred.air>0||(me.air||0)>0, idle=dir[0]===0&&dir[1]===0;
+  const speed=inAir?6.85:5.45, acc=inAir?(idle?.145:.35):(idle?.6:.43);
+  pred.rx+=(dir[0]*speed-pred.rx)*acc; pred.ry+=(dir[1]*speed-pred.ry)*acc;
+  pred.px=pred.x; pred.py=pred.y;
+  pred.x+=pred.rx+pred.vx; pred.y+=pred.ry+pred.vy;
+  pred.vx*=.87; pred.vy*=.87;
+  if(pred.air>0) pred.air--;
+  pred.at=performance.now();
+}
+function predictionCorrect(me,before){
+  if(!pred.active||!me)return;
+  // Where the server will have us "now": its last position pushed forward by half the round trip.
+  const lag=Math.min(12,Math.max(1,rtt/2/33.3+1));
+  const vx=before?me.x-before.x:0, vy=before?me.y-before.y:0;
+  const tx=me.x+vx*lag, ty=me.y+vy*lag;
+  const ex=tx-pred.x, ey=ty-pred.y, err=Math.hypot(ex,ey);
+  // Pushes, hits and falls come from the server; big gaps snap, small ones blend in.
+  if(err>70){pred.x=tx;pred.y=ty;pred.px=tx;pred.py=ty;pred.vx=pred.vy=0;}
+  else{pred.x+=ex*.18;pred.y+=ey*.18;}
+}
+setInterval(()=>{ if(socket?.readyState===WebSocket.OPEN) socket.send(JSON.stringify({ping:performance.now()})); },2000);
 function sendInput() {
   if (socket?.readyState !== WebSocket.OPEN || socket.bufferedAmount > 1024) return;
   const [x,y] = movement();
@@ -255,8 +286,8 @@ function ability(button) {
   }
   if (button === skill) skillCount++;
   if (button === push) pushCount++;
-  if (button === jump) jumpCount++;
-  if (button === dash) dashCount++;
+  if (button === jump) { jumpCount++; if(pred.active && pred.air===0) pred.air=24; }
+  if (button === dash) { dashCount++; if(pred.active){ pred.vx+=pred.fx*14; pred.vy+=pred.fy*14; } }
   sendInput();
 }
 for (const button of [push,jump,dash,skill]) {
@@ -277,7 +308,7 @@ window.addEventListener("keyup", event => { if(keys.delete(event.code)) sendInpu
 window.addEventListener("blur",resetControls);
 window.addEventListener("pagehide",resetControls);
 document.addEventListener("visibilitychange",()=>{if(document.hidden) resetControls();});
-setInterval(sendInput,1000/30);
+setInterval(()=>{ sendInput(); if(socket?.readyState===WebSocket.OPEN){ const [x,y]=movement(); predictionStep(x,y);} },1000/30);
 
 function inviteUrl(){
   const url = new URL(location.href);
@@ -344,6 +375,8 @@ byId("lobby").addEventListener("submit", event => {
     if (data.error) {
       serverError = data.error;
       status.textContent = serverError;
+    } else if (data.pong !== undefined) {
+      rtt = rtt*.7 + (performance.now()-data.pong)*.3;
     } else if (data.you !== undefined) {
       you = data.you;
     } else if (data.tiles && !data.fighters) {
@@ -364,6 +397,7 @@ byId("lobby").addEventListener("submit", event => {
       previous = latest && data.tick >= latest.tick ? latest : null;
       latest = data;
       receivedAt = performance.now();
+      predictionCorrect(data.fighters.find(f=>f.id===you), previous?.fighters?.find(f=>f.id===you));
       const player = data.fighters.find(fighter => fighter.id === you);
       if (player && before && !data.race) {
         if ((player.layer||0) > (before.layer||0)) toast("⬇ Этаж "+((player.layer||0)+1)+" · "+["Кристалл","Лёд","Магма"][player.layer||0]);
@@ -605,13 +639,25 @@ function draw(now) {
       requestAnimationFrame(draw);
       return;
     }
+    // Show your own fighter where the prediction says, keeping its speed so the run animation plays.
+    let fighters=latest.fighters, prev=previous;
+    if(pred.active && you!==undefined){
+      const a=Math.max(0,Math.min(1,(now-pred.at)/(1000/30)));
+      const dx=pred.x-pred.px, dy=pred.y-pred.py;
+      const sx=pred.px+dx*a, sy=pred.py+dy*a;
+      const alpha=Math.max(0,Math.min(1,(now-receivedAt)/(1000/30)));
+      const localLift=pred.air>0?Math.sin(Math.PI*pred.air/24)*66:0;
+      const fix=(f,ox,oy)=>f.id===you?{...f,x:ox,y:oy,lift:Math.max(f.lift||0,localLift),air:Math.max(f.air||0,pred.air)}:f;
+      fighters=latest.fighters.map(f=>fix(f,sx-dx*alpha+dx,sy-dy*alpha+dy));
+      if(previous) prev={...previous,fighters:previous.fighters.map(f=>fix(f,sx-dx*alpha,sy-dy*alpha))};
+    }
     arena3D.draw({
       tiles: latest.tiles,gates,finish,race:latest.race,capacity:latest.capacity,
-      fighters: latest.fighters,
+      fighters,
       tick: latest.tick,
       winner: latest.winner,
       over: latest.over,
-      previous,
+      previous: prev,
       you,
       alpha: Math.max(0, Math.min(1, (now - receivedAt) / (1000 / 30))),
       now
