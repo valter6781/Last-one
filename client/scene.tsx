@@ -345,7 +345,8 @@ class Arena3D {
     const {now,tick}=frame;
     const finisher=frame.race && frame.fighters.find(f=>f.id===frame.you && f.place);
     if(finisher){this.showHero(finisher.skin??0,now,true);return;}
-    const large=frame.capacity===20 && !frame.race;
+    // One arena size for every room: always frame it like the big arena.
+    const large=!frame.race;
     const me=frame.fighters.find(f=>f.id===frame.you);
     if(me?.alive) this.deathAt=0;
     else if(me && !this.deathAt && this.actors.get(me.id)?.seenAlive) this.deathAt=now;
@@ -361,14 +362,14 @@ class Arena3D {
     if(frame.race && frame.gates)this.course.update(frame.gates,frame.finish??-1764,frame.tick-1+frame.alpha);
     // On the long course the lava follows the runner.
     this.molten.position.set(0,frame.race?-137:-396,frame.race?(target?.y??0)-600:0);
-    this.molten.scale.setScalar(frame.race?4.6:large?2.75:1.45);
+    this.molten.scale.setScalar(frame.race?4.6:1.85);
     this.uplight.position.set(target?.x??0,floor-32,(target?.y??0)+125);
     this.key.target.position.set(target?.x??0,floor,target?.y??0);
     this.key.position.copy(this.key.target.position).add(this.keyOffset);
     if(frame.tick===0) this.collapseTimes.clear();
     if(this.largeArena!==large){
       this.largeArena=large;
-      this.scenery.scale.set(large?2.17:1,1,large?2.17:1);
+      this.scenery.scale.set(large?1.42:1,1,large?1.42:1);
       this.collapseTimes.clear();
     }
     const t=now*.001;
@@ -604,16 +605,16 @@ class Arena3D {
       const x=T.MathUtils.lerp(previous.x,player.x,frame.alpha);
       const z=T.MathUtils.lerp(previous.y,player.y,frame.alpha);
       const elevation=T.MathUtils.lerp(previous.elevation??0,player.elevation??0,frame.alpha);
-      const nearRim=T.MathUtils.smoothstep(Math.hypot(x,z),450,630);
+      const nearRim=T.MathUtils.smoothstep(Math.hypot(x,z),260,400);
       const narrow=T.MathUtils.clamp(1/Math.max(this.camera.aspect,.55)-1,0,.7);
       const boom=386+narrow*58+nearRim*18;
       this.desiredFocus.set(x,elevation+35,z-24);
       this.goal.set(x,elevation+266+narrow*54+nearRim*42,z+boom);
       const radius=Math.hypot(this.goal.x,this.goal.z);
       // Keep the camera inside the crater on the arena; on the long race track it just follows the runner.
-      if(radius>670 && !frame.race){
-        this.goal.x*=670/radius;
-        this.goal.z*=670/radius;
+      if(radius>600 && !frame.race){
+        this.goal.x*=600/radius;
+        this.goal.z*=600/radius;
       }
       const dt=Math.max(0,Math.min(100,frame.now-this.lastCameraFrame));
       const blend=this.lastCameraFrame?1-Math.exp(-dt/175):1;
@@ -926,7 +927,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-6";
+    runtime.src="game.js?v=land-7";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

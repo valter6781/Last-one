@@ -54,13 +54,14 @@ mod royale_tests {
     #[test]
     fn load_breaks_the_floor_and_resets(){
         let mut g=duel();
-        let before=g.tiles[36].falls_at;
+        let centre=g.tiles.iter().position(|t|t.layer==0&&t.x.abs()<1.&&t.y.abs()<1.).unwrap();
+        let before=g.tiles[centre].falls_at;
         for _ in 0..45 {g.step();}
         assert!(!g.breaking.is_empty());
-        assert!(g.tiles[36].falls_at<before);
+        assert!(g.tiles[centre].falls_at<before);
         g.over=true;g.reset_in=1;g.step();
         assert!(g.breaking.is_empty());
-        assert_eq!(g.tiles[36].falls_at,before);
+        assert_eq!(g.tiles[centre].falls_at,before);
     }
     #[test]
     fn three_tick_grace_and_one_double_jump(){
@@ -114,7 +115,8 @@ mod royale_tests {
     fn three_floors_collapse_in_order(){
         let mut g=duel();g.fighters[1].x=145.;
         for _ in 0..16{g.step();}
-        assert_eq!(g.tiles[36].falls_at,42);
+        let centre=g.tiles.iter().position(|t|t.layer==0&&t.x.abs()<1.&&t.y.abs()<1.).unwrap();
+        assert_eq!(g.tiles[centre].falls_at,42);
         for level in 1..=2 {
             while g.fighters[0].layer<level && g.tick<170{g.step();}
             assert_eq!(g.fighters[0].layer,level);
@@ -305,11 +307,11 @@ fn nickname(input: &str) -> String {
     if result.is_empty() { "Игрок".to_owned() } else { result }
 }
 impl Fighter {
-    fn new(id: u64, bot: bool, slot: usize, large: bool) -> Self {
-        let spawns = [(0, -2), (1, 1), (-2, 1), (2, -1), (0, 2), (-1, -1), (2, -2), (-2, 2)];
-        let (q, r) = if large { LARGE_SPAWNS[slot] } else { spawns[slot] };
+    fn new(id: u64, bot: bool, slot: usize, _large: bool) -> Self {
+        // One arena for 4, 8 and 20 players; seats fill from the middle outwards.
+        let (q, r) = SPAWNS[slot % SPAWNS.len()];
         let (x, y) = tile_center(q, r);
-        let elevation = if large { terrace(q, r) } else { 0.0 };
+        let elevation = 0.0;
         Self { id, bot, alive: true, x, y, air: 0, flip:false, lift:0., flip_origin:0., elevation,
             layer:0, drop_ticks:0, skill:0,recharge:0,shield:0,flash:0,last_skill:0,last_start:0,drop_to:None,bot_dir:[0.;2],bot_goal:[0.;2],bot_think:0,bot_pause:0,bot_pace:1., place:0, checkpoint:0, cooldown: 0, pulse: 0, velocity: [0.0; 2], slot, input: Input::default(), last_push: 0, last_jump: 0,
             last_dash: 0, facing: [0.0, -1.0], dash_cooldown: 0, dash_flash: 0,
@@ -324,19 +326,8 @@ const JUMP_HEIGHT:f32=66.0;
 const AIR_SPEED:f32=6.85;
 const HEX: f32 = 42.0;
 const LARGE_CAPACITY: usize = 20;
-const LARGE_SPAWNS: [(i32, i32); LARGE_CAPACITY] = [
-    (-5, 2), (1, -5), (3, 2), (0, 2), (2, 0),
-    (0, -2), (-2, 0), (-2, 2), (2, -2), (-4, 0),
-    (0, 4), (4, 0), (0, -4), (-4, 4), (4, -4),
-    (2, 3), (5, -2), (2, -5), (-2, -3), (-3, 5),
-];
 
-fn terrace(q: i32, r: i32) -> f32 {
-    // Slopes encoded as one-step changes between neighboring hexes.
-    let east = (q + (r + 1).div_euclid(2) - 1).clamp(0, 3);
-    let west = (-q - r.div_euclid(2) - 2).clamp(0, 2);
-    (east - west) as f32 * 9.0
-}
+
 
 #[derive(Serialize)]
 struct Tile {
@@ -363,14 +354,22 @@ fn tile_center(q: i32, r: i32) -> (f32, f32) {
     (HEX * 3.0_f32.sqrt() * (q as f32 + r as f32 / 2.0), HEX * 1.5 * r as f32)
 }
 
-fn lava_hex(large: bool) -> Vec<Tile> {
-    let radius: i32 = if large { 8 } else { 3 };
+// Every room uses the same five-ring arena (91 tiles a floor).
+const RADIUS:i32=5;
+const FIRST_FALL:u32=270;
+const SPAWNS:[(i32,i32);20]=[
+    (0,2),(2,0),(0,-2),(-2,0),(-2,2),(2,-2),
+    (0,4),(4,0),(0,-4),(-4,0),(-4,4),(4,-4),
+    (-5,2),(1,-5),(3,2),(2,3),(5,-2),(2,-5),(-2,-3),(-3,5),
+];
+fn lava_hex(_large: bool) -> Vec<Tile> {
+    let radius: i32 = RADIUS;
     let mut cells = Vec::new();
     for q in -radius..=radius {
         for r in -radius..=radius {
             let ring = q.abs().max(r.abs()).max((q + r).abs());
             if ring <= radius {
-                cells.push((ring, (q * 19 + r * 31).rem_euclid(if large { 223 } else { 37 }), q, r));
+                cells.push((ring, (q * 19 + r * 31).rem_euclid(97), q, r));
             }
         }
     }
@@ -378,12 +377,9 @@ fn lava_hex(large: bool) -> Vec<Tile> {
     cells.into_iter().enumerate().map(|(index, (_, _, q, r))| {
         let (x, y) = tile_center(q, r);
         let index = index as u32;
-        let falls_at = if large {
-            420 + index * 22 - index.saturating_sub(105) * 9
-        } else {
-            210 + index * 37 - index.saturating_sub(19) * 15
-        };
-        Tile { x, y, layer:0, rel:0, falls_at, height: if large { terrace(q, r) } else { 0.0 } }
+        // Outer rings go first; the last tile falls after about a minute.
+        let falls_at = FIRST_FALL + index * 22 - index.saturating_sub(55) * 10;
+        Tile { x, y, layer:0, rel:0, falls_at, height: 0.0 }
     }).collect()
 }
 
@@ -407,7 +403,7 @@ fn arena(large:bool)->Vec<Tile>{
                 // A low volcanic bowl protected by a raised rim.
                 (ring as f32*4.).min(16.)
             };
-            let first=if large{420}else{210};
+            let first=FIRST_FALL;
             let (grace,pace)=if level==1{(120.,0.72)}else{(96.,0.58)};
             tile.rel=grace as u32+((tile.falls_at-first) as f32*pace) as u32+(i as u32*17%49);
             tile.falls_at=NEVER;
