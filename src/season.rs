@@ -5,7 +5,13 @@ use serde_json::{json,Value};
 use std::{collections::HashMap,time::{SystemTime,UNIX_EPOCH},fs,path::PathBuf};
 use tokio::sync::watch;
 
-const PRICES:[u32;4]=[1000,300,450,500];
+// The pass costs more than its rewards pay back (7 500 vs 5 100 coins plus levels).
+const PRICES:[u32;4]=[7500,300,450,500];
+// Player levels: each level needs 25 XP more than the last (25, 50, 75 ...) and pays 100/125/150 coins.
+const LEVEL_STEP:u32=25;
+const MAX_LEVEL:u32=60;
+fn level_of(xp:u32)->u32{ let mut l=0; while l<MAX_LEVEL && xp>=LEVEL_STEP*(l+1)*(l+2)/2 {l+=1;} l }
+fn level_reward(level:u32)->u32{ [100,125,150][((level.max(1)-1)%3) as usize] }
 const GOALS:[u32;5]=[1,5,3,3,1];
 const XP:[u32;5]=[60,45,40,40,75];
 const REWARDS:[u32;15]=[100,150,200,150,300,200,250,250,350,400,300,400,500,600,1000];
@@ -20,7 +26,9 @@ struct ResultRow{place:usize,size:usize,seconds:u32,points:u32,xp:u32,win:bool,s
 struct Player{
     premium:bool,owned:[bool;3],equipped:u8, milestones:[bool;2],played:u64,
     name:String,flag:String,skin:u8,points:u32,wins:u32,rounds:u32,xp:u32,coins:u32,
-    date:u64,actions:[u32;5],daily:[bool;5],rewards:[bool;15],history:Vec<ResultRow>
+    date:u64,actions:[u32;5],daily:[bool;5],rewards:[bool;15],history:Vec<ResultRow>,
+    // Player levels already paid out.
+    levels:u32
 }
 impl Player{
     fn reset_day(&mut self,today:u64){
@@ -45,6 +53,10 @@ impl Player{
 
             "task" if i<GOALS.len() && self.actions[i]>=GOALS[i] && !self.daily[i]=>{
                 self.daily[i]=true;self.xp+=XP[i];
+            }
+            // Collect every level reached so far.
+            "level" if self.levels<level_of(self.xp)=>{
+                while self.levels<level_of(self.xp){self.levels+=1;self.coins+=level_reward(self.levels);}
             }
             "pass" if self.premium && i<REWARDS.len() && self.xp>=100*(i as u32+1) && !self.rewards[i]=>{
                 self.rewards[i]=true;self.coins+=REWARDS[i];
@@ -142,7 +154,12 @@ impl Season{
         let rank=list.iter().position(|(k,_)|k.as_str()==id).map(|v|v+1);
         let top:Vec<_>=list.iter().take(50).map(|(k,p)|json!({"name":p.name,"flag":p.flag,"skin":p.skin,
             "points":p.points,"wins":p.wins,"rounds":p.rounds,"self":k.as_str()==id})).collect();
-        Json(json!({"me":me,"rank":rank,"top":top,"goals":GOALS,"xp":XP,"rewards":REWARDS,"prices":PRICES}))
+        let level=level_of(me.xp);
+        let floor=LEVEL_STEP*level*(level+1)/2;
+        let next=LEVEL_STEP*(level+1)*(level+2)/2;
+        let pending:u32=(me.levels+1..=level).map(level_reward).sum();
+        Json(json!({"me":me,"rank":rank,"top":top,"goals":GOALS,"xp":XP,"rewards":REWARDS,"prices":PRICES,
+            "level":{"now":level,"from":floor,"next":next,"pending":pending,"max":MAX_LEVEL}}))
     }
 }
 fn guest(headers:&HeaderMap)->Result<&str,StatusCode>{
@@ -195,13 +212,22 @@ mod tests{
         p.played+=1;
         assert!(p.claim("goal",1));assert_eq!(p.coins,500);
         assert!(!p.claim("buy",0));
-        p.coins+=900;
+        p.coins+=7400;
         assert!(p.claim("buy",0));assert_eq!(p.coins,400);
         assert!(p.claim("pass",0));assert_eq!(p.coins,500);
         assert!(p.claim("buy",1));assert_eq!(p.equipped,1);
         assert_eq!(p.coins,200);p.coins+=1200;
         assert!(!p.claim("buy",1));assert!(!p.claim("buy",0));
         assert_eq!(p.coins,1400);
+    }
+    #[test]
+    fn levels_need_more_xp_each_time_and_pay_coins(){
+        assert_eq!((level_of(0),level_of(24),level_of(25),level_of(74),level_of(75),level_of(150)),(0,0,1,1,2,3));
+        let mut p=Player::default();
+        assert!(!p.claim("level",0));
+        p.xp=150;
+        assert!(p.claim("level",0));assert_eq!((p.levels,p.coins),(3,100+125+150));
+        assert!(!p.claim("level",0));
     }
     #[test]
     fn no_duplicate_scores_or_spectator_credit(){

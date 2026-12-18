@@ -125,3 +125,16 @@ body:not(.in-match) #status{top:5%;bottom:auto;z-index:4}
   #champion{font-size:21px}
   #lobby #prev,#lobby #next{height:40px;width:38px;border-radius:12px;padding:5px}
 }
+
+/* Menu cards in the style of the season art: deep purple glass, gold rim, cream lettering. */
+#lobby .side button,#lobby .side .studio-link{
+  background:linear-gradient(160deg,#5b3aa6 0%,#3c2378 55%,#4a2a86 100%);
+  border:2px solid #e6b35a;
+  box-shadow:inset 0 0 0 2px #8a62d6,inset 0 3px 8px #ffffff22,0 4px 0 #1c0d45,0 8px 18px #0a052d88;
+  color:#fff0cf;letter-spacing:.2px;
+  text-shadow:0 1px 0 #2b1458,0 2px 0 #2b1458,1px 0 0 #2b1458,-1px 0 0 #2b1458
+}
+#lobby #choose-skin{background:linear-gradient(160deg,#7b4ad6 0%,#4b2a96 60%,#5a2fa0 100%);border-color:#ffd27a}
+#lobby .side .menu-icon{width:clamp(34px,5.8dvh,58px);height:auto;filter:drop-shadow(0 3px 2px #0e0a40)}
+@media(max-height:540px) and (orientation:landscape){ #lobby .side .menu-icon{width:30px} }
+@media(max-aspect-ratio:81/100){ #lobby .side .menu-icon{width:24px} }

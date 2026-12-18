@@ -569,7 +569,7 @@
     {
       "type": "SCALAR",
       "componentType": 5123,
-      "count": 50232,
+      "count": 53352,
       "normalized": false,
       "byteOffset": 91536,
       "bufferView": 2
@@ -577,7 +577,7 @@
     {
       "type": "VEC3",
       "componentType": 5120,
-      "count": 8972,
+      "count": 9616,
       "normalized": true,
       "byteOffset": 0,
       "bufferView": 9
@@ -587,7 +587,7 @@
       "componentType": 5123,
       "count": 2400,
       "normalized": false,
-      "byteOffset": 192000,
+      "byteOffset": 198240,
       "bufferView": 2
     },
     {
@@ -757,16 +757,16 @@
     {
       "type": "VEC3",
       "componentType": 5122,
-      "count": 8972,
+      "count": 9616,
       "max": [
         32767,
-        29823,
-        22506
+        28979,
+        25379
       ],
       "min": [
         -32767,
-        -29823,
-        -22506
+        -28979,
+        -25379
       ],
       "normalized": true,
       "byteOffset": 0,
@@ -775,7 +775,7 @@
     {
       "type": "VEC3",
       "componentType": 5121,
-      "count": 8972,
+      "count": 9616,
       "normalized": true,
       "byteOffset": 0,
       "bufferView": 24
@@ -842,29 +842,29 @@
     {
       "buffer": 1,
       "byteOffset": 2484,
-      "byteLength": 196800,
+      "byteLength": 203040,
       "target": 34963,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
           "byteOffset": 1292,
-          "byteLength": 35125,
+          "byteLength": 36287,
           "mode": "TRIANGLES",
           "byteStride": 2,
-          "count": 98400
+          "count": 101520
         }
       }
     },
     {
       "buffer": 1,
-      "byteOffset": 199284,
+      "byteOffset": 205524,
       "byteLength": 8296,
       "target": 34962,
       "byteStride": 4,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 36420,
+          "byteOffset": 37580,
           "byteLength": 3485,
           "mode": "ATTRIBUTES",
           "filter": "OCTAHEDRAL",
@@ -875,14 +875,14 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 207580,
+      "byteOffset": 213820,
       "byteLength": 2176,
       "target": 34962,
       "byteStride": 4,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 39908,
+          "byteOffset": 41068,
           "byteLength": 743,
           "mode": "ATTRIBUTES",
           "filter": "OCTAHEDRAL",
@@ -893,14 +893,14 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 209756,
+      "byteOffset": 215996,
       "byteLength": 12944,
       "target": 34962,
       "byteStride": 4,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 40652,
+          "byteOffset": 41812,
           "byteLength": 6371,
           "mode": "ATTRIBUTES",
           "filter": "OCTAHEDRAL",
@@ -911,14 +911,14 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 222700,
+      "byteOffset": 228940,
       "byteLength": 10400,
       "target": 34962,
       "byteStride": 4,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 47024,
+          "byteOffset": 48184,
           "byteLength": 4620,
           "mode": "ATTRIBUTES",
           "filter": "OCTAHEDRAL",
@@ -929,14 +929,14 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 233100,
+      "byteOffset": 239340,
       "byteLength": 12944,
       "target": 34962,
       "byteStride": 4,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 51644,
+          "byteOffset": 52804,
           "byteLength": 6369,
           "mode": "ATTRIBUTES",
           "filter": "OCTAHEDRAL",
@@ -947,14 +947,14 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 246044,
+      "byteOffset": 252284,
       "byteLength": 10400,
       "target": 34962,
       "byteStride": 4,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 58016,
+          "byteOffset": 59176,
           "byteLength": 4617,
           "mode": "ATTRIBUTES",
           "filter": "OCTAHEDRAL",
@@ -965,32 +965,32 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 256444,
-      "byteLength": 35888,
+      "byteOffset": 262684,
+      "byteLength": 38464,
       "target": 34962,
       "byteStride": 4,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 62636,
-          "byteLength": 14451,
+          "byteOffset": 63796,
+          "byteLength": 15672,
           "mode": "ATTRIBUTES",
           "filter": "OCTAHEDRAL",
           "byteStride": 4,
-          "count": 8972
+          "count": 9616
         }
       }
     },
     {
       "buffer": 1,
-      "byteOffset": 292332,
+      "byteOffset": 301148,
       "byteLength": 1760,
       "target": 34962,
       "byteStride": 4,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 77088,
+          "byteOffset": 79468,
           "byteLength": 918,
           "mode": "ATTRIBUTES",
           "filter": "OCTAHEDRAL",
@@ -1001,14 +1001,14 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 294092,
+      "byteOffset": 302908,
       "byteLength": 16592,
       "target": 34962,
       "byteStride": 8,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 78008,
+          "byteOffset": 80388,
           "byteLength": 8776,
           "mode": "ATTRIBUTES",
           "byteStride": 8,
@@ -1018,15 +1018,15 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 310684,
+      "byteOffset": 319500,
       "byteLength": 8296,
       "target": 34962,
       "byteStride": 4,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 86784,
-          "byteLength": 3621,
+          "byteOffset": 89164,
+          "byteLength": 3671,
           "mode": "ATTRIBUTES",
           "byteStride": 4,
           "count": 2074
@@ -1035,14 +1035,14 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 318980,
+      "byteOffset": 327796,
       "byteLength": 4352,
       "target": 34962,
       "byteStride": 8,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 90408,
+          "byteOffset": 92836,
           "byteLength": 2391,
           "mode": "ATTRIBUTES",
           "byteStride": 8,
@@ -1052,15 +1052,15 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 323332,
+      "byteOffset": 332148,
       "byteLength": 2176,
       "target": 34962,
       "byteStride": 4,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 92800,
-          "byteLength": 669,
+          "byteOffset": 95228,
+          "byteLength": 689,
           "mode": "ATTRIBUTES",
           "byteStride": 4,
           "count": 544
@@ -1069,14 +1069,14 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 325508,
+      "byteOffset": 334324,
       "byteLength": 25888,
       "target": 34962,
       "byteStride": 8,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 93472,
+          "byteOffset": 95920,
           "byteLength": 15691,
           "mode": "ATTRIBUTES",
           "byteStride": 8,
@@ -1086,15 +1086,15 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 351396,
+      "byteOffset": 360212,
       "byteLength": 12944,
       "target": 34962,
       "byteStride": 4,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 109164,
-          "byteLength": 5581,
+          "byteOffset": 111612,
+          "byteLength": 5671,
           "mode": "ATTRIBUTES",
           "byteStride": 4,
           "count": 3236
@@ -1103,14 +1103,14 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 364340,
+      "byteOffset": 373156,
       "byteLength": 20800,
       "target": 34962,
       "byteStride": 8,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 114748,
+          "byteOffset": 117284,
           "byteLength": 12116,
           "mode": "ATTRIBUTES",
           "byteStride": 8,
@@ -1120,15 +1120,15 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 385140,
+      "byteOffset": 393956,
       "byteLength": 10400,
       "target": 34962,
       "byteStride": 4,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 126864,
-          "byteLength": 3724,
+          "byteOffset": 129400,
+          "byteLength": 3792,
           "mode": "ATTRIBUTES",
           "byteStride": 4,
           "count": 2600
@@ -1137,14 +1137,14 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 395540,
+      "byteOffset": 404356,
       "byteLength": 25888,
       "target": 34962,
       "byteStride": 8,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 130588,
+          "byteOffset": 133192,
           "byteLength": 15661,
           "mode": "ATTRIBUTES",
           "byteStride": 8,
@@ -1154,15 +1154,15 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 421428,
+      "byteOffset": 430244,
       "byteLength": 12944,
       "target": 34962,
       "byteStride": 4,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 146252,
-          "byteLength": 5576,
+          "byteOffset": 148856,
+          "byteLength": 5668,
           "mode": "ATTRIBUTES",
           "byteStride": 4,
           "count": 3236
@@ -1171,14 +1171,14 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 434372,
+      "byteOffset": 443188,
       "byteLength": 20800,
       "target": 34962,
       "byteStride": 8,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 151828,
+          "byteOffset": 154524,
           "byteLength": 12119,
           "mode": "ATTRIBUTES",
           "byteStride": 8,
@@ -1188,15 +1188,15 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 455172,
+      "byteOffset": 463988,
       "byteLength": 10400,
       "target": 34962,
       "byteStride": 4,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 163948,
-          "byteLength": 3652,
+          "byteOffset": 166644,
+          "byteLength": 3679,
           "mode": "ATTRIBUTES",
           "byteStride": 4,
           "count": 2600
@@ -1205,48 +1205,48 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 465572,
-      "byteLength": 71776,
+      "byteOffset": 474388,
+      "byteLength": 76928,
       "target": 34962,
       "byteStride": 8,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 167600,
-          "byteLength": 34383,
+          "byteOffset": 170324,
+          "byteLength": 37049,
           "mode": "ATTRIBUTES",
           "byteStride": 8,
-          "count": 8972
+          "count": 9616
         }
       }
     },
     {
       "buffer": 1,
-      "byteOffset": 537348,
-      "byteLength": 35888,
+      "byteOffset": 551316,
+      "byteLength": 38464,
       "target": 34962,
       "byteStride": 4,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 201984,
-          "byteLength": 13632,
+          "byteOffset": 207376,
+          "byteLength": 14732,
           "mode": "ATTRIBUTES",
           "byteStride": 4,
-          "count": 8972
+          "count": 9616
         }
       }
     },
     {
       "buffer": 1,
-      "byteOffset": 573236,
+      "byteOffset": 589780,
       "byteLength": 3520,
       "target": 34962,
       "byteStride": 8,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 215616,
+          "byteOffset": 222108,
           "byteLength": 1684,
           "mode": "ATTRIBUTES",
           "byteStride": 8,
@@ -1256,14 +1256,14 @@
     },
     {
       "buffer": 1,
-      "byteOffset": 576756,
+      "byteOffset": 593300,
       "byteLength": 1760,
       "target": 34962,
       "byteStride": 4,
       "extensions": {
         "EXT_meshopt_compression": {
           "buffer": 0,
-          "byteOffset": 217300,
+          "byteOffset": 223792,
           "byteLength": 61,
           "mode": "ATTRIBUTES",
           "byteStride": 4,
@@ -1275,10 +1275,10 @@
   "buffers": [
     {
       "uri": "redpanda.glb.bin",
-      "byteLength": 217364
+      "byteLength": 223856
     },
     {
-      "byteLength": 578516,
+      "byteLength": 595060,
       "extensions": {
         "EXT_meshopt_compression": {
           "fallback": true
@@ -1602,8 +1602,8 @@
       "name": "Head_",
       "translation": [
         0,
-        0.19687500596046448,
-        0.009499996900558472
+        0.18687498569488525,
+        0.04350000619888306
       ],
       "scale": [
         0.3880000114440918,

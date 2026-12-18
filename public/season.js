@@ -27,13 +27,14 @@
   }
   function render(){
     const {me,goals,xp,rewards,top,rank}=data;
-    el("purse").textContent=me.xp+" XP   ·   🪙 "+me.coins;
+    const lv=data.level||{now:0,from:0,next:25,pending:0};
+    el("purse").textContent="Ур. "+lv.now+"   ·   🪙 "+me.coins;
     const targets=[5,30],values=[me.wins,Math.floor((me.played||0)/1800)];
     const ready=targets.some((n,i)=>values[i]>=n&&!me.milestones?.[i])||goals.some((n,i)=>me.actions[i]>=n&&!me.daily[i]);
     const unlocked=me.premium && rewards.some((_,i)=>me.xp>=(i+1)*100&&!me.rewards[i]);
     document.querySelectorAll("[data-page]").forEach(n=>{
       n.classList.toggle("on",n.dataset.page===page);
-      n.classList.toggle("available",n.dataset.page==="task"&&ready||n.dataset.page==="pass"&&unlocked);
+      n.classList.toggle("available",n.dataset.page==="task"&&ready||n.dataset.page==="pass"&&(unlocked||lv.pending>0));
     });
     if(!dialog.open)return;
     el("season-title").textContent=titles[page];
@@ -54,10 +55,15 @@
         content.append(item);
       });
     }else if(page==="pass"){
+      // Player level: free for everyone, every level pays coins.
+      const head=box("quest"),cap=box("caption","Уровень игрока "+lv.now+"  ·  до "+(lv.now+1)+": "+(me.xp-lv.from)+" / "+(lv.next-lv.from)+" XP");
+      cap.append(bar(me.xp-lv.from,lv.next-lv.from));
+      head.append(cap,box("stat","100–150 🪙 за уровень"),reward(0,lv.pending===0&&lv.now>0,lv.pending>0,lv.pending>0?"Забрать 🪙 "+lv.pending:"Копи XP","level"));
+      content.append(head);
       const level=Math.min(rewards.length,Math.floor(me.xp/100));
-      content.append(box("summary","Уровень "+level+" / "+rewards.length+"    ·    "+me.xp+" XP    ·    🪙 "+me.coins),bar(me.xp,rewards.length*100));
+      content.append(box("summary","Пропуск: уровень "+level+" / "+rewards.length+"    ·    "+me.xp+" XP    ·    🪙 "+me.coins),bar(me.xp,rewards.length*100));
       if(!me.premium){
-        const buy=node("button","pass-buy","В магазин · Пропуск за 1 000 монет");
+        const buy=node("button","pass-buy","В магазин · Пропуск за 7 500 монет");
         buy.onclick=()=>{page="shop";render();};
         content.append(buy);
       }
@@ -78,7 +84,7 @@
       ];
       catalog.forEach(([title,desc],i)=>{
         const card=box("shop-item"),info=box("caption",title);
-        const cost=data.prices?.[i]??[1000,300,450,500][i];
+        const cost=data.prices?.[i]??[7500,300,450,500][i];
         const owned=i===0?me.premium:me.owned?.[i-1],on=i===0?me.premium:me.equipped===i;
         info.append(node("small","",desc));
         const btn=reward(i,false,owned||me.coins>=cost,owned?(on?"Активен":"Выбрать"):"🪙 "+cost,owned?"equip":"buy");
