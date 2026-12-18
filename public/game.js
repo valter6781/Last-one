@@ -195,8 +195,9 @@ function predictionCorrect(me,before){
   const tx=me.x+vx*lag, ty=me.y+vy*lag;
   const ex=tx-pred.x, ey=ty-pred.y, err=Math.hypot(ex,ey);
   // Pushes, hits and falls come from the server; big gaps snap, small ones blend in.
+  const hit=(me.hit_flash||0)>0;
   if(err>70){pred.x=tx;pred.y=ty;pred.px=tx;pred.py=ty;pred.vx=pred.vy=0;}
-  else{pred.x+=ex*.18;pred.y+=ey*.18;}
+  else{const k=hit?.55:.18;pred.x+=ex*k;pred.y+=ey*k;}
 }
 setInterval(()=>{ if(socket?.readyState===WebSocket.OPEN) socket.send(JSON.stringify({ping:performance.now()})); },2000);
 function sendInput() {
@@ -204,7 +205,7 @@ function sendInput() {
   const [x,y] = movement();
   socket.send(JSON.stringify({x,y,skill:skillCount,push:pushCount,jump:jumpCount,dash:dashCount,start:startCount,map:mapChoice}));
 }
-const prefsKey="last-one-touch-v3";
+const prefsKey="last-one-touch-v4";
 const zone=byId("pad-zone");
 // On phones the left half moves (joystick appears under the thumb), the right half turns the camera.
 const defaults={mode:coarse?"float":"fixed",right:false,size:100,fade:5,speed:100};
@@ -239,10 +240,10 @@ for(const k of Object.keys(defaults)){
 byId("pad-reset").onclick=()=>{prefs={...defaults};configureTouch();};
 // Ready-made control schemes: movement style, button size and camera in one tap.
 const presets={
-  easy:{pad:{mode:"float",size:115,fade:5,speed:100},camera:"auto"},
+  easy:{pad:{mode:"float",size:115,fade:5,speed:100},camera:"chase"},
   classic:{pad:{mode:"float",size:105,fade:5,speed:120},camera:"chase"},
   stick:{pad:{mode:"fixed",size:115,fade:0,speed:100},camera:"wide"},
-  arrows:{pad:{mode:"arrows",size:115,fade:0,speed:100},camera:"auto"},
+  arrows:{pad:{mode:"arrows",size:115,fade:0,speed:100},camera:"chase"},
 };
 function applyPreset(name){
   const p=presets[name];if(!p)return;
@@ -318,6 +319,7 @@ function ability(button) {
   if (button === skill) skillCount++;
   if (button === push) pushCount++;
   if (button === jump) { jumpCount++; if(pred.active && pred.air===0) pred.air=24; }
+  if (button === push) { if(pred.active){ pred.vx+=pred.fx*2.5; pred.vy+=pred.fy*2.5; } }
   if (button === dash) { dashCount++; if(pred.active){ pred.vx+=pred.fx*14; pred.vy+=pred.fy*14; } }
   sendInput();
 }
@@ -592,7 +594,7 @@ function updateRoundHud(frame,player) {
     !frame.tiles?.some(tile=>{
       const dx=Math.abs(tile.x-player.x), dy=Math.abs(tile.y-player.y);
       const remaining=tile.falls_at-frame.tick;
-      return tile.layer===player.layer && remaining>0 && remaining<=45 && dx<36.4 && dy+dx/Math.sqrt(3)<=42;
+      return (tile.layer||0)===(player.layer||0) && remaining>0 && remaining<=45 && dx<36.4 && dy+dx/Math.sqrt(3)<=42;
     });
 }
 const portraits = arena3D.portraits();

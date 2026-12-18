@@ -118,13 +118,13 @@ mod royale_tests {
         let centre=g.tiles.iter().position(|t|t.layer==0&&t.x.abs()<1.&&t.y.abs()<1.).unwrap();
         assert_eq!(g.tiles[centre].falls_at,42);
         for level in 1..=2 {
-            while g.fighters[0].layer<level && g.tick<170{g.step();}
+            while g.fighters[0].layer<level && g.tick<300{g.step();}
             assert_eq!(g.fighters[0].layer,level);
             for _ in 0..DROP{g.step();}
             assert_eq!(g.fighters[0].elevation,-STOREY*level as f32);
             assert!(g.fighters[0].alive);
         }
-        while !g.over && g.tick<180{g.step();}
+        while !g.over && g.tick<320{g.step();}
         assert!(!g.fighters[0].alive && g.over);
     }
     #[test]
@@ -204,6 +204,17 @@ mod royale_tests {
         assert!(full.starts_in<=90,"a full room starts quickly");
         g.over=true;g.reset_in=1;g.step();
         assert!(g.fighters.iter().all(|f|!f.bot) && g.starts_in==PUBLIC_NEXT);
+    }
+    #[test]
+    fn a_player_can_still_jump_just_after_the_tile_goes(){
+        let mut g=duel();g.fighters[1].x=145.;
+        g.step();
+        let under=g.tiles.iter().position(|t|t.layer==0&&t.supports(0.,0.,g.tick)).unwrap();
+        g.tiles[under].falls_at=g.tick+1;
+        for _ in 0..7{g.step();}
+        assert_eq!(g.fighters[0].layer,0,"still in the grace window");
+        g.fighters[0].input.jump=1;g.step();
+        assert!(g.fighters[0].air>0,"the late jump is accepted");
     }
     #[test]
     fn profile_survives_a_new_round(){
@@ -410,6 +421,7 @@ fn lava_hex(_large: bool) -> Vec<Tile> {
 
 const STOREY:f32=185.;
 const NEVER:u32=u32::MAX;
+const HUMAN_GRACE:u8=9;
 // Public rooms: 20 s to gather players before the first round, 12 s between rounds.
 const PUBLIC_WAIT:u16=600;
 const PUBLIC_NEXT:u16=360;
@@ -858,8 +870,13 @@ impl Match {
             fighter.velocity = [fighter.velocity[0] * 0.87, fighter.velocity[1] * 0.87];
         }
         for (index,strong) in pushes {
-            let radius=if strong{148.}else{76.};
-            let (x, y) = (self.fighters[index].x, self.fighters[index].y);
+            // A player sees themself a little ahead of where the server has them (prediction),
+            // so a human push reaches a bit further and starts slightly in front of them.
+            let human=!self.fighters[index].bot;
+            let radius=if strong{148.}else if human{96.}else{76.};
+            let lead=if human && !strong {14.} else {0.};
+            let source=&self.fighters[index];
+            let (x, y) = (source.x+source.facing[0]*lead, source.y+source.facing[1]*lead);
             let source_height=altitude(&self.fighters[index]);
             for (other_index, other) in self.fighters.iter_mut().enumerate() {
                 if index == other_index || other.shield>0 || other.place>0 || other.drop_ticks>0 || !other.alive { continue; }
@@ -893,7 +910,8 @@ impl Match {
                 }
                 if let Some((i,tile)) = self.tiles.iter_mut().enumerate().find(|(_,tile)| tile.layer==fighter.layer && tile.supports(fighter.x, fighter.y, self.tick)) {
                     fighter.elevation = tile.height;
-                    fighter.grace=3;
+                    // Players get ~0.3 s to jump off a tile that has just gone (their press travels over the network).
+                    fighter.grace=if fighter.bot {3} else {HUMAN_GRACE};
                     // A crowded tile heats faster. Once armed its deadline cannot move.
                     if tile.falls_at > self.tick+26 {
                         self.wear[i]+=1;

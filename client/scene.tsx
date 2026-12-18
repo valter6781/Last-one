@@ -53,7 +53,7 @@ let cameraMode:CameraMode="chase";
 let quality:Quality = "medium";
 try {
   const saved = localStorage.getItem("last-one-quality-v2");
-  const savedCamera=localStorage.getItem("last-one-camera-v2");
+  const savedCamera=localStorage.getItem("last-one-camera-v3");
   if(savedCamera==="auto" || savedCamera==="wide" || savedCamera==="free") cameraMode=savedCamera;
   if (saved === "low" || saved === "medium" || saved === "high") quality = saved;
 } catch { /* storage can be disabled in a WebView */ }
@@ -363,7 +363,8 @@ class Arena3D {
     // For a moment after your fall the camera stays with you, then switches to the survivors.
     this.watchingFall=Boolean(me && !me.alive && this.deathAt && now-this.deathAt<FALL_VIEW);
     const target=this.watchingFall?me:frame.fighters.find(f=>f.alive&&f.id===frame.you)??frame.fighters.find(f=>f.alive);
-    this.layer=target?.layer??this.layer;
+    // Floor 0 is left out of snapshots (zero fields are omitted), so a missing layer means 0.
+    this.layer=target?(target.layer??0):this.layer;
     const floor=target?.elevation??-185*this.layer;
     this.course.root.visible=!!frame.race;
     this.scenery.visible=!frame.race;
@@ -463,7 +464,7 @@ class Arena3D {
         const z=player.y+(player.y-before.y)*weight;
         const dest=frame.tiles.find(tile=>{
           const dx=Math.abs(tile.x-x),dz=Math.abs(tile.y-z);
-          return tile.layer===player.layer && dx<=36.374 && dz+dx/Math.sqrt(3)<=42 && tile.falls_at>frame.tick+air;
+          return (tile.layer??0)===(player.layer??0) && dx<=36.374 && dz+dx/Math.sqrt(3)<=42 && tile.falls_at>frame.tick+air;
         });
         this.localMarker.position.set(x,(dest?.height??(-19-185*this.layer))+4,z);
         this.localMarker.scale.setScalar(17+Math.sin(air*.4)*2);
@@ -888,7 +889,7 @@ function RenderSettings() {
       const next=(e as CustomEvent).detail as CameraMode;
       if(!["chase","auto","wide","free"].includes(next))return;
       cameraMode=next;setCamera(next);
-      try{localStorage.setItem("last-one-camera-v2",next);}catch{/* optional */}
+      try{localStorage.setItem("last-one-camera-v3",next);}catch{/* optional */}
     };
     window.addEventListener("last-one-camera",apply);
     return ()=>window.removeEventListener("last-one-camera",apply);
@@ -897,7 +898,7 @@ function RenderSettings() {
     cameraMode=event.target.value as CameraMode;
     event.currentTarget.blur();
     setCamera(cameraMode);
-    try { localStorage.setItem("last-one-camera-v2",cameraMode); } catch { /* optional preference */ }
+    try { localStorage.setItem("last-one-camera-v3",cameraMode); } catch { /* optional preference */ }
   }}><option value="chase">За спиной</option><option value="auto">Авто</option><option value="wide">Обзор</option><option value="free">Вокруг бойца</option></select></label>;
   return <div className="render-settings">
     <label>Графика <select value={selected} onChange={event=>{
@@ -941,7 +942,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-9";
+    runtime.src="game.js?v=land-10";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;
