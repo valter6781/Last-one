@@ -188,6 +188,22 @@ mod royale_tests {
         assert!(g.lobby);
     }
     #[test]
+    fn public_room_gathers_players_then_fills_with_bots(){
+        let mut g=Match::new(4).public();
+        assert!(g.fighters.is_empty() && g.starts_in==PUBLIC_WAIT);
+        g.fighters.push(Fighter::new(100,false,0,false));
+        for _ in 0..(PUBLIC_WAIT-1){g.step();}
+        assert_eq!(g.fighters.len(),1,"no bots while waiting");
+        g.step();
+        assert_eq!(g.fighters.len(),4,"bots fill the room at the start");
+        let mut full=Match::new(4).public();
+        for i in 0..4{full.fighters.push(Fighter::new(200+i,false,i as usize,false));}
+        full.step();
+        assert!(full.starts_in<=90,"a full room starts quickly");
+        g.over=true;g.reset_in=1;g.step();
+        assert!(g.fighters.iter().all(|f|!f.bot) && g.starts_in==PUBLIC_NEXT);
+    }
+    #[test]
     fn profile_survives_a_new_round(){
         let mut g=duel();
         g.fighters[0].name=nickname("Бегун<script>");
@@ -234,6 +250,17 @@ struct Fighter {
     last_start:u32,
     #[serde(skip)]
     drop_to:Option<(f32,f32)>,
+    // Bot "hands": a delayed goal, a smoothly turning heading, pace and short pauses.
+    #[serde(skip)]
+    bot_dir:[f32;2],
+    #[serde(skip)]
+    bot_goal:[f32;2],
+    #[serde(skip)]
+    bot_think:u8,
+    #[serde(skip)]
+    bot_pause:u8,
+    #[serde(skip)]
+    bot_pace:f32,
     place:usize,
     checkpoint:i32,
     cooldown: u16,
@@ -284,7 +311,7 @@ impl Fighter {
         let (x, y) = tile_center(q, r);
         let elevation = if large { terrace(q, r) } else { 0.0 };
         Self { id, bot, alive: true, x, y, air: 0, flip:false, lift:0., flip_origin:0., elevation,
-            layer:0, drop_ticks:0, skill:0,recharge:0,shield:0,flash:0,last_skill:0,last_start:0,drop_to:None, place:0, checkpoint:0, cooldown: 0, pulse: 0, velocity: [0.0; 2], slot, input: Input::default(), last_push: 0, last_jump: 0,
+            layer:0, drop_ticks:0, skill:0,recharge:0,shield:0,flash:0,last_skill:0,last_start:0,drop_to:None,bot_dir:[0.;2],bot_goal:[0.;2],bot_think:0,bot_pause:0,bot_pace:1., place:0, checkpoint:0, cooldown: 0, pulse: 0, velocity: [0.0; 2], slot, input: Input::default(), last_push: 0, last_jump: 0,
             last_dash: 0, facing: [0.0, -1.0], dash_cooldown: 0, dash_flash: 0,
             hit_flash: 0, skin: if bot { ((slot*3+1) as u8) % SKINS } else { 0 },
             name:NAMES[slot].into(),flag:FLAGS[slot%FLAGS.len()].into(),grace:3,run:[0.0;2] }
@@ -362,6 +389,9 @@ fn lava_hex(large: bool) -> Vec<Tile> {
 
 const STOREY:f32=185.;
 const NEVER:u32=u32::MAX;
+// Public rooms: 20 s to gather players before the first round, 12 s between rounds.
+const PUBLIC_WAIT:u16=600;
+const PUBLIC_NEXT:u16=360;
 // A readable fall to the next floor (about 0.8 s).
 const DROP:u8=24;
 fn arena(large:bool)->Vec<Tile>{
@@ -410,10 +440,27 @@ struct Match {
     floors:[Option<u32>;3],
     // Friends rooms wait in a lobby until the host presses Start.
     friends:bool,
+    // Public matchmaking room: waits for real players, then bots fill the rest.
+    public:bool,
     lobby:bool,
     host:Option<u64>,
     #[serde(skip)]
     map_rev:u32,
+}
+
+/// Cheap repeatable noise in 0..1 for bot decisions.
+fn noise(seed:u64)->f32{
+    let mut x=seed.wrapping_mul(0x9E3779B97F4A7C15);
+    x^=x>>29; x=x.wrapping_mul(0xBF58476D1CE4E5B9); x^=x>>32;
+    (x%10_000) as f32/10_000.
+}
+fn turn_towards(from:[f32;2],to:[f32;2],max:f32)->[f32;2]{
+    let (a,b)=(from[1].atan2(from[0]),to[1].atan2(to[0]));
+    let mut d=b-a;
+    while d>std::f32::consts::PI{d-=std::f32::consts::TAU;}
+    while d< -std::f32::consts::PI{d+=std::f32::consts::TAU;}
+    let a=a+d.clamp(-max,max);
+    [a.cos(),a.sin()]
 }
 
 fn unit(x: f32, y: f32) -> [f32; 2] {
@@ -504,7 +551,14 @@ impl Match {
         let tiles=arena(large);
         Self {race:false,gates:vec![],finish_at:course::RACE_TICKS, fighters: (0..bots).map(|slot| Fighter::new(slot as u64, true, slot, large)).collect(), wear:vec![0;tiles.len()], tiles,breaking:vec![],
             tick: 0, winner: None, over: false, capacity, reset_in: 0, starts_in: 180,
-            floors:[Some(0),None,None], friends:false, lobby:false, host:None, map_rev:0 }
+            floors:[Some(0),None,None], friends:false, public:false, lobby:false, host:None, map_rev:0 }
+    }
+
+    fn public(mut self) -> Self {
+        self.public=true;
+        self.fighters.clear();
+        self.starts_in=PUBLIC_WAIT;
+        self
     }
 
     fn friends(mut self) -> Self {
@@ -594,6 +648,11 @@ impl Match {
                     self.lobby=true;
                     self.starts_in=90;
                 }
+                if self.public {
+                    // Free the bot seats so new players can join; bots return at the start.
+                    self.fighters.retain(|f| !f.bot);
+                    self.starts_in=PUBLIC_NEXT;
+                }
 
                 self.winner = None;
                 self.over = false;
@@ -621,6 +680,9 @@ impl Match {
             if go { self.lobby=false; self.starts_in=90; }
             return;
         }
+        if self.public && self.starts_in>90 && self.fighters.iter().filter(|f| !f.bot).count()>=self.capacity {
+            self.starts_in=90; // Full room: start right away.
+        }
         if self.starts_in > 0 {
             self.starts_in -= 1;
             if self.starts_in == 0 && !self.friends {
@@ -643,7 +705,8 @@ impl Match {
         for index in 0..self.fighters.len() {
             let fighter = &self.fighters[index];
             if !fighter.alive || fighter.place>0 { continue; }
-            let (direction, push, jump) = if fighter.bot && self.race {course::steer(fighter,self.tick,&self.gates)}else if fighter.bot {
+            let mut urgent=false;
+            let (mut direction, push, mut jump) = if fighter.bot && self.race {course::steer(fighter,self.tick,&self.gates)}else if fighter.bot {
                 let target = self.fighters.iter().filter(|other| other.alive && other.layer==fighter.layer && other.id != fighter.id)
                     .min_by(|a, b| (a.x-fighter.x).hypot(a.y-fighter.y)
                         .total_cmp(&(b.x-fighter.x).hypot(b.y-fighter.y)));
@@ -655,6 +718,7 @@ impl Match {
                 let refuge = self.tiles.iter().filter(|tile| tile.layer==fighter.layer && tile.falls_at > self.tick + 75)
                     .min_by(|a, b| (a.x - fighter.x).hypot(a.y - fighter.y)
                         .total_cmp(&(b.x - fighter.x).hypot(b.y - fighter.y)));
+                urgent = !safe_ahead;
                 let direction = if safe_ahead {
                     pursuit
                 } else {
@@ -666,7 +730,38 @@ impl Match {
                 (unit(fighter.input.x, fighter.input.y), fighter.input.push != fighter.last_push,
                     fighter.input.jump != fighter.last_jump)
             };
+            let tick=self.tick;
+            let race=self.race;
             let fighter = &mut self.fighters[index];
+            let mut bot_dash=false;
+            if fighter.bot && !race {
+                // React with a short delay, aim a little off, turn smoothly, vary the pace,
+                // hesitate now and then, and throw in the odd hop or dash like a person would.
+                let r=|k:u64| noise(tick as u64*131 + fighter.id*7919 + k);
+                // Look where the bot is actually heading (and at the tile under it), not only where it wants to go.
+                let probe=|d:f32| (fighter.x+fighter.bot_dir[0]*d, fighter.y+fighter.bot_dir[1]*d);
+                let (ax,ay)=probe(38.);
+                let heading_safe=fighter.bot_dir==[0.;2] || self.tiles.iter().any(|t| t.layer==fighter.layer && t.supports(ax,ay,tick+40));
+                let floor_safe=self.tiles.iter().any(|t| t.layer==fighter.layer && t.supports(fighter.x,fighter.y,tick+35));
+                if !heading_safe || !floor_safe { urgent=true; }
+                if fighter.bot_think==0 || urgent && fighter.bot_think>4 {
+                    let wobble=(r(1)-0.5)*if urgent{0.1}else{0.6};
+                    fighter.bot_goal=turn_towards([1.,0.],[direction[0]*wobble.cos()-direction[1]*wobble.sin(),direction[0]*wobble.sin()+direction[1]*wobble.cos()],7.);
+                    fighter.bot_think=if urgent{1}else{7+(r(2)*8.) as u8};
+                    fighter.bot_pace=if urgent{1.}else{0.8+r(3)*0.2};
+                    fighter.bot_pause=if !urgent && r(4)<0.05 {6+(r(5)*10.) as u8} else {0};
+                } else { fighter.bot_think-=1; }
+                if fighter.bot_dir==[0.;2] { fighter.bot_dir=fighter.bot_goal; }
+                fighter.bot_dir=turn_towards(fighter.bot_dir,fighter.bot_goal,if urgent{0.6}else{0.15});
+                if fighter.bot_pause>0 && !urgent {
+                    fighter.bot_pause-=1;
+                    direction=[0.;2];
+                } else {
+                    direction=[fighter.bot_dir[0]*fighter.bot_pace,fighter.bot_dir[1]*fighter.bot_pace];
+                }
+                if !urgent && fighter.air==0 && r(6)<0.006 { jump=true; }
+                if !urgent && heading_safe && r(7)<0.003 { bot_dash=true; }
+            }
             fighter.cooldown = fighter.cooldown.saturating_sub(1);
             fighter.pulse = fighter.pulse.saturating_sub(1);
             fighter.last_push = fighter.input.push;
@@ -710,6 +805,12 @@ impl Match {
                 fighter.velocity[1] += fighter.facing[1] * 14.0;
             }
             fighter.last_dash = fighter.input.dash;
+            if bot_dash && fighter.dash_cooldown == 0 && direction!=[0.;2] {
+                fighter.dash_cooldown = 140;
+                fighter.dash_flash = 9;
+                fighter.velocity[0] += fighter.facing[0] * 12.0;
+                fighter.velocity[1] += fighter.facing[1] * 12.0;
+            }
             if jump && fighter.air == 0 && fighter.grace > 0 {
                 fighter.grace = 0;
                 fighter.air = AIR_TICKS;
@@ -865,9 +966,24 @@ async fn play(mut socket: WebSocket, lobby: Shared, capacity: usize, code: Strin
         let _ = socket.send(Message::Text(r#"{"error":"Некорректная комната"}"#.into())).await;
         return;
     }
-    let key = format!("{capacity}/{code}");
+    let mut key = format!("{capacity}/{code}");
     let admission = {
         let mut lobby = lobby.lock().unwrap();
+        // "Играть" uses the shared code "pub": put the player into the first public room that is
+        // still waiting and has a free seat, otherwise open the next one.
+        let public = code=="pub" || code=="run-pub";
+        let code = if public {
+            let mut n=1;
+            while n<60 {
+                match lobby.rooms.get(&format!("{capacity}/{code}-{n}")) {
+                    None => break,
+                    Some(r) if r.game.starts_in>0 && r.game.fighters.iter().filter(|f|!f.bot).count()<capacity => break,
+                    _ => n+=1,
+                }
+            }
+            format!("{code}-{n}")
+        } else { code };
+        key = format!("{capacity}/{code}");
         if lobby.rooms.len()>=64 && !lobby.rooms.contains_key(&key){return;}
         let id = lobby.next_id + LARGE_CAPACITY as u64;
         lobby.next_id += 1;
@@ -878,6 +994,7 @@ async fn play(mut socket: WebSocket, lobby: Shared, capacity: usize, code: Strin
         let room = lobby.rooms.entry(key.clone()).or_insert_with(|| {
             let mut game = if code.starts_with("run-"){ Match::race(capacity) }else{Match::new(capacity)};
             if code.starts_with("f-") || code.starts_with("run-f-") { game=game.friends(); }
+            if public { game=game.public(); }
             let map = game.map_json();
             Room { map_rev: game.map_rev, game, updates: watch::channel(String::new()).0, maps: watch::channel(map).0 }
         });

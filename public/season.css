@@ -265,3 +265,11 @@ body .wr-leave{grid-column:2;margin-top:0;min-height:26px}
   .right-hand .in-match .match-controls .actions,.in-match.right-hand .match-controls .actions{transform:scaleX(-1)}
   .in-match.right-hand .match-controls .actions button{transform:scaleX(-1)!important}
 }
+#friends-panel.public #friends-wait{font-size:18px;font-weight:900;color:#ffd75a}
+body.force-landscape #friends-panel.public #friends-hint,#friends-panel.public #friends-hint{display:block}
+#friends-panel.public .wr-card{width:min(380px,100%)}
+#friends-panel.public .wr-card::before{content:"";display:block;width:54px;height:54px;margin:4px auto 8px;border-radius:50%;border:5px solid #ffffff22;border-top-color:#ffd75a;animation:wr-spin 1s linear infinite}
+@keyframes wr-spin{to{transform:rotate(360deg)}}
+body.force-landscape #friends-panel.public .wr-card,#friends-panel.public .wr-card{display:block!important}
+/* Mode card on phones: keep "Выживание" and the player count readable */
+@media (max-height:520px){#lobby .mode select{font-size:13px!important;min-width:118px;padding-right:18px!important}}

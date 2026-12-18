@@ -60,9 +60,11 @@ nickname.addEventListener("change",()=>{nickname.value=identity.name;});
 country.addEventListener("change",()=>{identity=profile();country.blur();});
 const params = new URLSearchParams(location.search);
 // Telegram Mini App: full screen, landscape, no swipe-to-close, and rooms from ?startapp=.
-const tg = window.Telegram?.WebApp?.initData ? window.Telegram.WebApp : null;
+const embedded = window.parent !== window;
+const tgWindow = embedded ? window.parent : window;
+const tg = tgWindow.Telegram?.WebApp?.initData ? tgWindow.Telegram.WebApp : null;
 if (tg) {
-  document.body.classList.add("telegram");
+  if (!embedded) document.body.classList.add("telegram");
   tg.ready(); tg.expand();
   try { tg.disableVerticalSwipes?.(); } catch {}
   try { tg.requestFullscreen?.(); } catch {}
@@ -71,7 +73,8 @@ if (tg) {
   tg.setHeaderColor?.("#140b2c"); tg.setBackgroundColor?.("#140b2c");
   // Keep the HUD below Telegram's own Close / menu buttons in full screen.
   const inset=()=>{
-    const top=(tg.safeAreaInset?.top||0)+(tg.contentSafeAreaInset?.top||0);
+    // Inside the shell the frame already sits below Telegram's buttons.
+    const top=embedded?0:(tg.safeAreaInset?.top||0)+(tg.contentSafeAreaInset?.top||0);
     document.documentElement.style.setProperty("--tg-top",top+"px");
   };
   inset();
@@ -94,7 +97,7 @@ function selectMode(){
 mode.addEventListener("change",selectMode);
 selectMode();
 const initialRoom = /^[a-zA-Z0-9-]{1,24}$/.test(params.get("room") || "") ?
-  params.get("room") : Array.from(crypto.getRandomValues(new Uint8Array(8)), n => n.toString(16).padStart(2, "0")).join("");
+  params.get("room") : "pub"; // "Играть" joins the shared public room with real players
 if (["4", "8", "20"].includes(params.get("size"))) capacity.value = params.get("size");
 let room = initialRoom;
 const isFriends = () => room.startsWith("f-");
@@ -289,7 +292,9 @@ async function shareInvite(button){
     const bot=await fetch("/telegram/info").then(r=>r.json()).then(d=>d.bot).catch(()=>null);
     const payload=[room,capacity.value,mode.value==="race"?"race":""].filter(Boolean).join("_");
     const link=bot ? `https://t.me/${bot}?start=${payload}` : href;
-    tg.openTelegramLink("https://t.me/share/url?url="+encodeURIComponent(link)+"&text="+encodeURIComponent("Заходи ко мне в LAST ONE!"));
+    const text="Заходи ко мне в LAST ONE!";
+    if(!(embedded && window.parent.lastOneShare?.(link,text)))
+      tg.openTelegramLink("https://t.me/share/url?url="+encodeURIComponent(link)+"&text="+encodeURIComponent(text));
     return;
   }
   if(navigator.share && coarse){
@@ -384,7 +389,7 @@ byId("lobby").addEventListener("submit", event => {
       const message = data.lobby
         ? (data.host===you ? `Друзей в комнате: ${humans}. Жми «Старт», когда все зайдут.` : `В комнате: ${humans}. Ждём, когда хост нажмёт «Старт».`)
         : waiting
-        ? `Ожидание старта · Игроки: ${humans} · Боты: ${data.fighters.length - humans}`
+        ? (data.public ? "Поиск игроков…" : `Ожидание старта · Игроки: ${humans} · Боты: ${data.fighters.length - humans}`)
         : finished ? "Финиш! Место "+player.place+" из "+data.capacity+(data.over?"":" · До конца "+Math.ceil((data.finish_at-data.tick)/30)+" с")
         : data.race && data.over ? "Забег окончен"
         : data.over
@@ -423,7 +428,7 @@ byId("lobby").addEventListener("submit", event => {
     countdown.hidden = true;
     roundHud.hidden = true;
     byId("friends-panel").hidden = true;
-    if(isFriends() && leaving) room=randomCode();
+    if(isFriends() && leaving) room="pub";
     showFighter(skin);
     push.disabled = jump.disabled = dash.disabled = true;
   });
@@ -437,13 +442,17 @@ function toast(text,bad=false){
 }
 function updateFriends(data){
   const panel=byId("friends-panel");
-  panel.hidden=!data.lobby;
-  document.body.classList.toggle("friends-lobby",Boolean(data.lobby));
+  // Public rooms show the same waiting screen while gathering players (until the last 2.5 s).
+  const gathering=Boolean(data.public && data.starts_in>75 && !data.over);
+  const open=Boolean(data.lobby)||gathering;
+  panel.hidden=!open;
+  panel.classList.toggle("public",gathering);
+  document.body.classList.toggle("friends-lobby",open);
   const count=data.fighters.filter(f=>!f.bot).length;
   if(isFriends() && seenFriends && count>seenFriends) toast("Новый игрок в комнате 👋");
   seenFriends=count;
-  if(!data.lobby)return;
-  const host=data.host===you;
+  if(!open)return;
+  const host=data.host===you && !gathering;
   const list=byId("friends-list");
   const people=data.fighters.filter(f=>!f.bot).sort((a,b)=>Number(b.id===data.host)-Number(a.id===data.host)||a.id-b.id);
   const names=people.map(f=>f.name);
@@ -471,10 +480,13 @@ function updateFriends(data){
     }
     list.replaceChildren(...cards);
   }
-  byId("friends-hint").textContent=people.length<2?"Отправь ссылку друзьям. Как только кто-то зайдёт, он появится здесь.":"Ботов нет, играете только вы. Можно звать ещё.";
+  byId("friends-hint").textContent=gathering?"Подбираем соперников…":people.length<2?"Отправь ссылку друзьям. Как только кто-то зайдёт, он появится здесь.":"Ботов нет, играете только вы. Можно звать ещё.";
   // Map picker: the host chooses, everyone sees the current map.
   const race=Boolean(data.race);
   if(mode.value!==(race?"race":"survive")){mode.value=race?"race":"survive";selectMode();}
+  byId("map-pick").hidden=gathering;
+  byId("friends-share").hidden=gathering;
+  byId("wr-title").textContent=gathering?"Поиск игроков":"Комната ожидания";
   document.querySelectorAll("#map-pick [data-map]").forEach(b=>{
     b.setAttribute("aria-pressed",String((b.dataset.map==="2")===race));
     b.disabled=!host;
@@ -482,7 +494,11 @@ function updateFriends(data){
   const start=byId("friends-start");
   start.hidden=!host;
   byId("friends-wait").hidden=host;
-  byId("friends-title").textContent="Игроков: "+names.length+" из "+data.capacity+(host?" · выбери карту и жми «Старт»":"");
+  byId("friends-wait").textContent=gathering?"Старт через "+Math.ceil(data.starts_in/30)+" с":"Ждём, когда хост нажмёт «Старт»…";
+  byId("friends-list").hidden=gathering; // public rooms never reveal who is a real player
+  byId("friends-title").textContent=gathering
+    ? (data.race?"Полоса препятствий":"Три этажа")
+    : "Игроков: "+names.length+" из "+data.capacity+(host?" · выбери карту и жми «Старт»":"");
 }
 // Phones: go full screen and lock landscape on the Play tap (Android). iOS ignores the lock,
 // so a hint asks to rotate the phone.

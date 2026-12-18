@@ -2,6 +2,15 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<script>
+// Phones open the game inside the landscape shell (play.html). The shell loads this page with embed=1.
+(function(){
+  var embed=/[?&]embed=1/.test(location.search);
+  var phone=matchMedia("(pointer:coarse)").matches||(navigator.maxTouchPoints>0&&Math.min(screen.width,screen.height)<900);
+  if(phone&&!embed&&window.top===window){location.replace("/play.html"+location.search+location.hash);}
+  if(embed)document.documentElement.className+=" embedded";
+})();
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#140b2c">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,12 +21,12 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="apple-touch-icon" href="/art/logo.png">
 <title>LAST ONE</title>
-<link rel="stylesheet" href="style.css?v=land-2">
-<script type="module" src="scene.js?v=land-2"></script>
+<link rel="stylesheet" href="style.css?v=land-4">
+<script type="module" src="scene.js?v=land-4"></script>
 <link rel="stylesheet" href="/hall.css?v=4">
-<link rel="stylesheet" href="/season.css?v=land-2">
-<script defer src="/orient.js?v=land-2"></script>
-<script defer src="/season.js?v=land-2"></script>
+<link rel="stylesheet" href="/season.css?v=land-4">
+<script defer src="/orient.js?v=land-4"></script>
+<script defer src="/season.js?v=land-4"></script>
 </head>
 <body>
 <main>
@@ -108,7 +117,7 @@
     <output id="countdown" aria-label="Секунд до начала" hidden></output>
     <section id="friends-panel" hidden aria-label="Комната ожидания">
       <div class="wr-card">
-        <h2>Комната ожидания</h2>
+        <h2 id="wr-title">Комната ожидания</h2>
         <small id="friends-title"></small>
         <div id="map-pick" role="radiogroup" aria-label="Карта">
           <button type="button" data-map="1"><img src="/art/map-lava-hex.png" alt=""><b>Три этажа</b><small>Выживание на рушащихся плитах</small></button>
@@ -120,8 +129,8 @@
           <button type="button" id="friends-share">Позвать друзей</button>
           <button type="button" id="friends-start" hidden>Старт</button>
         </div>
-        <button type="button" id="friends-leave" class="wr-leave">Выйти в меню</button>
         <p id="friends-wait">Ждём, когда хост нажмёт «Старт»…</p>
+        <button type="button" id="friends-leave" class="wr-leave">Выйти в меню</button>
       </div>
     </section>
     <p id="toast" hidden role="status"></p>

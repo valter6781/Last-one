@@ -17,7 +17,7 @@ type Tile = {layer?:number;x:number;y:number;falls_at:number;height?:number};
 type Fighter = {shield?:number;flash?:number;skill?:number;layer?:number;drop_ticks?:number;place?:number;id:number;name?:string;flag?:string;x:number;y:number;alive:boolean;skin?:number;air?:number;flip?:boolean;lift?:number;elevation?:number;pulse?:number;dash_flash?:number;hit_flash?:number};
 type Snapshot = {tick:number;tiles:Tile[];fighters:Fighter[];over?:boolean;winner?:number|null};
 type Frame = {race?:boolean;gates?:Gate[];finish?:number;capacity?:number;tiles:Tile[];tick:number;fighters:Fighter[];previous?:Snapshot|null;alpha:number;now:number;winner?:number|null;over?:boolean;you?:number};
-type Actor = {bubble:T.Mesh;root:T.Group;rig:T.Group;limbs:T.Group[];angle:number;fall?:number;seenAlive:boolean;wave:T.Mesh;skin:number;animation?:ReturnType<typeof makeActions>;motion?:Motion;action?:T.AnimationAction};
+type Actor = {trail:T.Group;bubble:T.Mesh;root:T.Group;rig:T.Group;limbs:T.Group[];angle:number;fall?:number;seenAlive:boolean;wave:T.Mesh;skin:number;animation?:ReturnType<typeof makeActions>;motion?:Motion;action?:T.AnimationAction};
 type ModelPart = {mesh:T.Mesh;matrix:T.Matrix4};
 type TileBatch = {mesh:T.InstancedMesh;matrix:T.Matrix4};
 
@@ -209,6 +209,21 @@ class Arena3D {
     }
     if(this.art.wall && this.art.wallPlacement) place(this.art.wall,this.art.wallPlacement);
   }
+  // Dash effect: a glowing cone stretched behind the fighter plus a few speed streaks.
+  private readonly trailCone=new T.ConeGeometry(1,1,18,1,true).rotateX(-Math.PI/2).translate(0,0,.5);
+  private readonly streak=new T.BoxGeometry(1,1,1);
+  private makeTrail(){
+    const group=new T.Group();
+    const glow=new T.MeshBasicMaterial({color:0x6ff6ff,transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide});
+    const cone=new T.Mesh(this.trailCone,glow);cone.name="cone";group.add(cone);
+    for(let i=0;i<5;i++){
+      const line=new T.Mesh(this.streak,glow);
+      line.position.set((i-2)*7,8+((i*7)%5)*7,0);line.userData.offset=i;group.add(line);
+    }
+    group.visible=false;
+    this.scene.add(group);
+    return group;
+  }
   private newActor(skin:number):Actor {
     const root=new T.Group();
     const rig=new T.Group();
@@ -252,7 +267,7 @@ class Arena3D {
     const bubble=new T.Mesh(new T.SphereGeometry(42,20,12),new T.MeshBasicMaterial({color:0x42fdff,transparent:true,opacity:.29,depthWrite:false,blending:T.AdditiveBlending}));
     bubble.position.y=30;
     root.add(bubble);
-    return {root,rig,bubble,limbs,angle:0,seenAlive:false,wave,skin,animation};
+    return {trail:this.makeTrail(),root,rig,bubble,limbs,angle:0,seenAlive:false,wave,skin,animation};
   }
 
   setHeadset(show:boolean){
@@ -668,7 +683,8 @@ class Arena3D {
   private removeActor(id:number,actor:Actor){
     actor.animation?.mixer.stopAllAction();
     if(actor.animation) actor.animation.mixer.uncacheRoot(actor.animation.mixer.getRoot());
-    this.scene.remove(actor.root,actor.wave);
+    this.scene.remove(actor.root,actor.wave,actor.trail);
+    ((actor.trail.children[0] as T.Mesh).material as T.Material).dispose();
     actor.bubble.geometry.dispose();
     (actor.bubble.material as T.Material).dispose();
     (actor.wave.material as T.Material).dispose();
@@ -764,6 +780,24 @@ class Arena3D {
       a.rig.scale.set(1+.035*tuck,1-.14*tuck,1+.06*tuck);
       a.rig.position.set(0,pivot*(1-a.rig.scale.y*Math.cos(angle)),-pivot*a.rig.scale.y*Math.sin(angle));
     }
+    // Dash: lean into the move, stretch a little, and leave a cyan trail behind.
+    const dashing=(f.dash_flash??0)/9;
+    if(dashing>0 && f.alive){
+      const fade=Math.min(1,dashing*1.25);
+      a.rig.rotation.x+=.45*fade;
+      a.rig.scale.z*=1+.22*fade;a.rig.scale.y*=1-.08*fade;
+      const t=a.trail;t.visible=true;
+      t.position.set(a.root.position.x,a.root.position.y+24,a.root.position.z);
+      t.rotation.set(0,a.angle+Math.PI,0);
+      const cone=t.children[0] as T.Mesh;
+      cone.scale.set(13+6*fade,15+6*fade,70*fade+10);
+      (cone.material as T.MeshBasicMaterial).opacity=.55*dashing;
+      for(const line of t.children.slice(1)){
+        const k=line.userData.offset as number;
+        line.scale.set(1.6,1.6,40+50*fade);
+        line.position.z=20+((frame.now*.25+k*37)%40);
+      }
+    } else a.trail.visible=false;
     a.bubble.visible=!!f.shield;
     const pulse=f.pulse??0;
     a.wave.visible=f.alive&&(pulse>0 || !!f.flash || Boolean(f.dash_flash) || Boolean(f.hit_flash));
@@ -887,7 +921,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-2";
+    runtime.src="game.js?v=land-4";
     runtime.addEventListener("load",()=>{
       if(lobby) lobby.disabled=false;
       if(status) status.textContent="";
