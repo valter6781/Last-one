@@ -3,7 +3,7 @@ import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {createPortal} from "react-dom";
 import {displayHeadset,headsetEnabled,cloneModel,loadArena,makeActions,parts,releaseAssets} from "./arena-assets";
 import type {Motion,Placement} from "./arena-assets";
-import {Course,type Gate} from "./course";
+import {Course,type Gate,type Layout} from "./course";
 import {ChaseCamera} from "./chase";
 import {ChampionHall} from "./hall";
 import {caldera,shelves,wallFocus} from "./caldera";
@@ -16,10 +16,10 @@ type Quality = "low" | "medium" | "high";
 type Tile = {layer?:number;x:number;y:number;falls_at:number;height?:number};
 type Fighter = {shield?:number;flash?:number;skill?:number;layer?:number;drop_ticks?:number;place?:number;id:number;name?:string;flag?:string;x:number;y:number;alive:boolean;skin?:number;air?:number;flip?:boolean;lift?:number;elevation?:number;pulse?:number;dash_flash?:number;hit_flash?:number};
 type Snapshot = {tick:number;tiles:Tile[];fighters:Fighter[];over?:boolean;winner?:number|null};
-type Frame = {race?:boolean;gates?:Gate[];finish?:number;capacity?:number;tiles:Tile[];tick:number;fighters:Fighter[];previous?:Snapshot|null;alpha:number;now:number;winner?:number|null;over?:boolean;you?:number};
+type Frame = {race?:boolean;gates?:Gate[];finish?:number;course?:Layout|null;capacity?:number;tiles:Tile[];tick:number;fighters:Fighter[];previous?:Snapshot|null;alpha:number;now:number;winner?:number|null;over?:boolean;you?:number};
 type Joint = {node:T.Object3D;rest:T.Quaternion;kind:"arm"|"leg"|"head"|"spine";side:number;ax:number;az:number;vx:number;vz:number};
 type Rag = {kind:"die"|"drop";t:number;px:number;py:number;pz:number;vx:number;vy:number;vz:number;rx:number;rz:number;wx:number;wz:number;sunk?:number};
-type Actor = {joints:Joint[];rag?:Rag;landed?:number;hitSeen?:number;tilt:[number,number];trail:T.Group;bubble:T.Mesh;root:T.Group;rig:T.Group;limbs:T.Group[];angle:number;fall?:number;seenAlive:boolean;wave:T.Mesh;skin:number;animation?:ReturnType<typeof makeActions>;motion?:Motion;action?:T.AnimationAction};
+type Actor = {diveAt?:number;lastDash?:number;joints:Joint[];rag?:Rag;landed?:number;hitSeen?:number;tilt:[number,number];trail:T.Group;bubble:T.Mesh;root:T.Group;rig:T.Group;limbs:T.Group[];angle:number;fall?:number;seenAlive:boolean;wave:T.Mesh;skin:number;animation?:ReturnType<typeof makeActions>;motion?:Motion;action?:T.AnimationAction};
 type ModelPart = {mesh:T.Mesh;matrix:T.Matrix4};
 type TileBatch = {mesh:T.InstancedMesh;matrix:T.Matrix4};
 
@@ -380,7 +380,7 @@ class Arena3D {
     this.scenery.visible=!frame.race;
     // The crater wall stays fixed; floors drop inside it.
     this.scenery.position.y=0;
-    if(frame.race && frame.gates)this.course.update(frame.gates,frame.finish??-1764,frame.tick-1+frame.alpha);
+    if(frame.race && frame.gates)this.course.update(frame.gates,frame.course,frame.tick-1+frame.alpha);
     // On the long course the lava follows the runner.
     this.molten.position.set(0,frame.race?-137:-396,frame.race?(target?.y??0)-600:0);
     this.molten.scale.setScalar(frame.race?4.6:2.35);
@@ -918,6 +918,21 @@ class Arena3D {
         line.position.z=20+((frame.now*.25+k*37)%40);
       }
     } else a.trail.visible=false;
+    // Stumble-style dive on the course: throw yourself forward onto your belly, then get up.
+    const dashNow=f.dash_flash??0;
+    if(frame.race && dashNow>(a.lastDash??0) && dashNow>=8) a.diveAt=frame.now;
+    a.lastDash=dashNow;
+    if(frame.race && a.diveAt!==undefined && f.alive && !rag){
+      const t=(frame.now-a.diveAt)/1000;
+      const k=t<.1?t/.1:t<.6?1:t<.85?1-(t-.6)/.25:0;
+      if(k<=0) a.diveAt=undefined;
+      else{
+        const e=k*k*(3-2*k), angle=1.45*e, pivot=28;
+        a.rig.rotation.x=angle;
+        a.rig.position.set(0,pivot*(1-Math.cos(angle))-14*e,-pivot*Math.sin(angle));
+        for(const j of a.joints) if(j.kind==="arm"){ j.vx-=6*e; }
+      }
+    }
     a.bubble.visible=!!f.shield;
     const pulse=f.pulse??0;
     const splashing=rag?.sunk!==undefined && frame.now-rag.sunk<650;
@@ -1044,7 +1059,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-19";
+    runtime.src="game.js?v=land-21";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

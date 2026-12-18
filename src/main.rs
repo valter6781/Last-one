@@ -195,7 +195,7 @@ mod royale_tests {
         g.fighters[1].input.map=2;g.step();
         assert!(!g.race,"guests cannot change the map");
         g.fighters[0].input.map=2;g.step();
-        assert!(g.race && g.map_rev==1 && g.tiles.len()>500);
+        assert!(g.race && g.map_rev==1 && g.tiles.is_empty());
         g.fighters[0].input.map=1;g.step();
         assert!(!g.race && g.map_rev==2 && g.tiles.iter().all(|t|t.layer<3));
         assert!(g.lobby);
@@ -670,7 +670,7 @@ impl Match {
         self.floors=[Some(0),None,None];
         self.finish_at=course::RACE_TICKS;
         match self.mode {
-            1 => { self.gates=course::gates(); self.tiles=course::tiles(); }
+            1 => { self.gates=course::gates(); self.tiles=vec![]; }
             2 => { self.gates=course::lasers(); self.tiles=platform(); }
             3 => { self.gates=course::walls(); self.tiles=platform(); }
             _ => { self.gates.clear(); self.tiles=arena(large); }
@@ -719,7 +719,7 @@ impl Match {
     }
 
     fn map_json(&self)->Arc<str> {
-        Arc::from(serde_json::json!({"tiles":self.tiles,"gates":self.gates,"finish":course::FINISH}).to_string())
+        Arc::from(serde_json::json!({"tiles":self.tiles,"gates":self.gates,"finish":course::finish(),"course":if self.race{Some(course::layout())}else{None}}).to_string())
     }
 
     fn activate_floor(&mut self, layer:u8) {
@@ -824,6 +824,8 @@ impl Match {
         self.tick += 1;
 
         let mut pushes = Vec::new();
+        // On the course the dash is a Stumble-style dive: short cooldown, works in the air.
+        let dive_cd:u16=if self.race{26}else{105};
         for index in 0..self.fighters.len() {
             let fighter = &self.fighters[index];
             if !fighter.alive || fighter.place>0 { continue; }
@@ -963,7 +965,9 @@ impl Match {
             }
             fighter.last_skill=fighter.input.skill;
             if fighter.input.dash != fighter.last_dash && fighter.dash_cooldown == 0 {
-                fighter.dash_cooldown = 105;
+                fighter.dash_cooldown = dive_cd;
+                // Diving from a jump keeps you airborne a little longer: a longer leap.
+                if dive_cd<105 && fighter.air>0 && fighter.air<AIR_TICKS { fighter.air=(fighter.air+6).min(AIR_TICKS); }
                 fighter.dash_flash = 9;
                 fighter.velocity[0] += fighter.facing[0] * 14.0;
                 fighter.velocity[1] += fighter.facing[1] * 14.0;
@@ -991,6 +995,8 @@ impl Match {
                 fighter.pulse = 10;
                 pushes.push((index,false));
             }
+            // While lying on your belly after a dive you only steer a little.
+            let direction=if dive_cd<105 && fighter.dash_cooldown+14>dive_cd && fighter.air==0 {[direction[0]*0.3,direction[1]*0.3]} else {direction};
             let speed=if fighter.air>0 {AIR_SPEED} else {5.45};
             let acceleration = if fighter.air>0 {if direction==[0.0;2] {0.145} else {0.35}} else if direction == [0.0;2] {0.60} else {0.43};
             for axis in 0..2 {

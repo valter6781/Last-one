@@ -1,17 +1,16 @@
-use super::{tile_center, Fighter, Tile, Match, unit};
+use super::{Fighter, Match, unit};
+use std::sync::OnceLock;
 
-// The course is five 28-row sections in a row (about five times the first version).
-pub const SECTIONS:i32=5;
-const SECTION:i32=28;
-pub const FINISH:f32=-63.*(SECTION*SECTIONS) as f32;
+// The obstacle course: bright platforms over the lava, built from modules (see `build`).
 pub const RACE_TICKS:u32=9000;
-fn in_section(row:i32,list:&[i32])->bool{ row>0 && list.contains(&row.rem_euclid(SECTION)) && row<SECTION*SECTIONS }
-fn checkpoint_rows()->impl Iterator<Item=i32>{ (0..SECTIONS).flat_map(|s|[9,18,25].map(|r|r+s*SECTION)) }
-fn is_gap(row:i32)->bool{ in_section(row,&[7,16,23]) }
+pub fn finish()->f32{ layout().finish }
 
 #[derive(serde::Serialize)]
+#[derive(Clone)]
 pub struct Gate {
     pub kind:&'static str,
+    // Centre across the track (most traps sit in the middle).
+    pub x:f32,
     pub z:f32,
     pub speed:f32,
     pub span:f32,
@@ -29,13 +28,13 @@ impl Gate{
 /// Laser carousel: two beams cross the arena and spin up over time. Jump them.
 pub fn lasers()->Vec<Gate>{
     vec![
-        Gate{kind:"spin",z:0.,speed:0.022,span:560.,height:22.,phase:0.,accel:0.0000025},
-        Gate{kind:"spin",z:0.,speed:0.022,span:560.,height:22.,phase:std::f32::consts::FRAC_PI_2,accel:0.0000025},
+        Gate{kind:"spin",x:0.,z:0.,speed:0.022,span:560.,height:22.,phase:0.,accel:0.0000025},
+        Gate{kind:"spin",x:0.,z:0.,speed:0.022,span:560.,height:22.,phase:std::f32::consts::FRAC_PI_2,accel:0.0000025},
     ]
 }
 /// Moving walls: one wall at a time sweeps across the arena with a gap to slip through.
 /// Every third wall is low and has no gap: jump it.
-pub fn walls()->Vec<Gate>{ vec![Gate{kind:"wall",z:0.,speed:WALL_PERIOD as f32,span:620.,height:70.,phase:0.,accel:0.}] }
+pub fn walls()->Vec<Gate>{ vec![Gate{kind:"wall",x:0.,z:0.,speed:WALL_PERIOD as f32,span:620.,height:70.,phase:0.,accel:0.}] }
 pub const WALL_PERIOD:u32=210;
 pub struct WallState{pub z:f32,pub dir:f32,pub gap_x:f32,pub gap:f32,pub height:f32}
 /// The same formula runs on the phone, so both sides agree where the wall and its gap are.
@@ -49,43 +48,9 @@ pub fn wall_state(tick:u32,span:f32)->WallState{
     let gap_x=((pass as f32)*2.39).sin()*300.;
     WallState{z,dir,gap_x,gap,height:if low{24.}else{70.}}
 }
-// Obstacle slots in each 28-row section (clear of the gaps at rows 7, 16 and 23).
-const SLOTS:[f32;6]=[-220.,-675.,-830.,-1220.,-1340.,-1620.];
-// Every section has its own mix, so the run never repeats itself.
-const LAYOUT:[[&str;6];SECTIONS as usize]=[
-    ["bar","slide","spin","punch","bar","hammer"],
-    ["bumper","hammer","spin","slide","punch","spin"],
-    ["hammer","punch","bumper","hammer","bar","spin"],
-    ["punch","spin","hammer","bumper","slide","hammer"],
-    ["bumper","hammer","punch","spin","hammer","bar"],
-];
-fn trap(kind:&'static str,z:f32,s:usize,i:usize)->Gate{
-    let flip=if (s+i)%2==1{-1.}else{1.};
-    let pace=1.+0.1*s as f32;
-    let phase=(s*7+i*3) as f32*0.9;
-    let (speed,span,height)=match kind{
-        "bar"=>(0.,if i<3{258.}else{226.},if i<3{24.}else{31.}),
-        "slide"=>(0.058*flip,if i<3{83.}else{103.},59.),
-        "spin"=>(0.055*flip*pace,if i==2{180.}else{204.},27.),
-        // Pendulum: swing rate, arm length, swing amplitude (radians).
-        "hammer"=>(0.045*pace,HAMMER_ARM,1.05),
-        // Wall pistons: cycle length in ticks, reach, height.
-        "punch"=>(PUNCH_PERIOD,205.,72.),
-        // Pinball bumpers: sway rate, sway distance, radius.
-        _=>(0.03*pace,70.,BUMPER_R),
-    };
-    // Bars, sliders and spinners keep phase 0 (bots and the phone time them from the tick alone).
-    let phase=if matches!(kind,"hammer"|"punch"|"bumper"){phase}else{0.};
-    Gate{kind,z,speed,span,height,phase,accel:0.}
-}
-pub fn gates()->Vec<Gate>{
-    (0..SECTIONS as usize).flat_map(|s|{
-        let shift=-63.*(SECTION*s as i32) as f32;
-        LAYOUT[s].iter().enumerate().map(move|(i,&kind)|trap(kind,SLOTS[i]+shift,s,i))
-    }).collect()
-}
 pub const HAMMER_ARM:f32=200.;
 const HAMMER_PIVOT:f32=232.;
+#[allow(dead_code)]
 pub const PUNCH_PERIOD:f32=96.;
 pub const BUMPER_R:f32=30.;
 const BUMPER_X:[f32;3]=[-150.,0.,150.];
@@ -94,7 +59,7 @@ impl Gate{
     pub fn hammer(&self,tick:u32)->(f32,f32,f32){
         let w=self.speed*tick as f32+self.phase;
         let a=self.height*w.sin();
-        (self.span*a.sin(), HAMMER_PIVOT-self.span*a.cos(), self.height*w.cos()*self.speed)
+        (self.x+self.span*a.sin(), HAMMER_PIVOT-self.span*a.cos(), self.height*w.cos()*self.speed)
     }
     /// How far each wall piston sticks out (0..1). Left and right take turns.
     pub fn punch(&self,tick:u32,side:f32)->f32{
@@ -104,8 +69,16 @@ impl Gate{
     }
     pub fn bumpers(&self,tick:u32)->[f32;3]{
         let w=self.speed*tick as f32+self.phase;
-        [0,1,2].map(|i|BUMPER_X[i]+self.span*(w+i as f32*2.1).sin())
+        [0,1,2].map(|i|self.x+BUMPER_X[i]+self.span*(w+i as f32*2.1).sin())
     }
+    /// Standing puncher: its glove shoots out along `phase` (an angle), timed by `accel` ticks.
+    pub fn pin(&self,tick:u32)->(f32,[f32;2]){
+        let u=((tick as f32+self.accel)%self.speed)/self.speed;
+        let e=if u<0.1{u/0.1}else if u<0.3{1.}else if u<0.55{1.-(u-0.3)/0.25}else{0.};
+        (e,[self.phase.cos(),self.phase.sin()])
+    }
+    /// Rolling ball that sways across its lane.
+    pub fn ball(&self,tick:u32)->f32{ self.x+self.span*(self.speed*tick as f32+self.phase).sin() }
     /// Knock-back for a fighter that touches this obstacle, or None.
     pub fn shove(&self,f:&Fighter,tick:u32)->Option<[f32;2]>{
         let dz=f.y-self.z;
@@ -128,6 +101,25 @@ impl Gate{
                 }
                 None
             }
+            "pin"=>{
+                let (e,d)=self.pin(tick);
+                let (ox,oz)=(f.x-self.x,dz);
+                let along=ox*d[0]+oz*d[1];
+                let across=(ox*d[1]-oz*d[0]).abs();
+                if e>0.2 && f.lift<60. && across<34. && along>14. && along<30.+self.span*e+22.{
+                    return Some([d[0]*(18.+8.*e),d[1]*(18.+8.*e)]);
+                }
+                None
+            }
+            "ball"=>{
+                let (ox,oz)=(f.x-self.ball(tick),dz);
+                let r=ox.hypot(oz);
+                if r<self.height+18. && f.lift<self.height*1.6{
+                    let n=if r>0.1{[ox/r,oz/r]}else{[0.,1.]};
+                    return Some([n[0]*16.,n[1]*16.]);
+                }
+                None
+            }
             "bumper"=>{
                 for bx in self.bumpers(tick){
                     let (ox,oz)=(f.x-bx,dz);
@@ -142,7 +134,7 @@ impl Gate{
             "spin" if self.hits(f,tick)=>{
                 // Thrown along the beam's motion: the farther out, the harder.
                 let a=self.angle(tick);
-                let (x,z)=(f.x,dz);
+                let (x,z)=(f.x-self.x,dz);
                 let along=x*a.cos()+z*a.sin();
                 let s=(self.speed*along*1.7).clamp(-22.,22.);
                 let t=[-a.sin(),a.cos()];
@@ -168,7 +160,7 @@ impl Gate{
         }
         if f.lift>self.height{return false;}
         let a=self.angle(tick);
-        let (x,z)=(f.x,f.y-self.z);
+        let (x,z)=(f.x-self.x,f.y-self.z);
         let (along,across)=match self.kind{
             "spin"=>(x*a.cos()+z*a.sin(),z*a.cos()-x*a.sin()),
             "slide"=>(x-145.*a.sin(),z),
@@ -177,56 +169,236 @@ impl Gate{
         along.abs()<=self.span+12. && across.abs()<=if self.kind=="slide"{27.}else{20.}
     }
 }
-pub fn tiles()->Vec<Tile>{
-    let mut tiles=Vec::new();
-    for row in -5i32..=SECTION*SECTIONS+2 {
-        if is_gap(row){continue;}
-        let local=row.rem_euclid(SECTION);
-        let width=if row>0 && ((11..=14).contains(&local) || (20..=22).contains(&local)){2}else{3};
-        for lane in -width..=width {
-            let (x,y)=tile_center(lane+(row+1).div_euclid(2),-row);
-            tiles.push(Tile{x,y,height:0.,layer:0,rel:0,falls_at:u32::MAX});
+
+/// A floor piece: a convex polygon or a disc. Discs and paint strips sit just above the floor.
+#[derive(serde::Serialize,Clone)]
+pub struct Piece{ pub kind:&'static str, pub pts:Vec<[f32;2]>, pub x:f32, pub y:f32, pub r:f32, pub color:&'static str, pub top:f32 }
+/// A rail or wall you cannot walk through.
+#[derive(serde::Serialize,Clone)]
+pub struct Block{ pub x:f32, pub y:f32, pub w:f32, pub d:f32, pub h:f32 }
+#[derive(serde::Serialize)]
+pub struct Layout{
+    pub pieces:Vec<Piece>, pub walls:Vec<Block>,
+    #[serde(skip)] pub gates:Vec<Gate>,
+    // Route for bots: (x, y, half width), from start to finish.
+    #[serde(skip)] path:Vec<[f32;3]>,
+    #[serde(skip)] checkpoints:Vec<f32>,
+    pub finish:f32,
+    pub arch:f32,
+}
+pub fn layout()->&'static Layout{ static L:OnceLock<Layout>=OnceLock::new(); L.get_or_init(build) }
+
+const BLUE:&str="#2ec4ff";const YELLOW:&str="#ffc928";const ORANGE:&str="#ff9a2a";const CARPET:&str="#f2c12e";
+struct B{ l:Layout }
+impl B{
+    fn poly(&mut self,pts:Vec<[f32;2]>,color:&'static str,top:f32){ self.l.pieces.push(Piece{kind:"poly",pts,x:0.,y:0.,r:0.,color,top}); }
+    fn rect(&mut self,x:f32,y:f32,w:f32,d:f32,color:&'static str){ self.rect_at(x,y,w,d,color,0.); }
+    fn rect_at(&mut self,x:f32,y:f32,w:f32,d:f32,color:&'static str,top:f32){
+        let (a,b)=(w/2.,d/2.);
+        self.poly(vec![[x-a,y+b],[x+a,y+b],[x+a,y-b],[x-a,y-b]],color,top);
+    }
+    fn trap(&mut self,y_back:f32,back:f32,y_front:f32,front:f32){
+        self.poly(vec![[-back,y_back],[back,y_back],[front,y_front],[-front,y_front]],BLUE,0.);
+    }
+    fn disc(&mut self,x:f32,y:f32,r:f32){ self.l.pieces.push(Piece{kind:"disc",pts:vec![],x,y,r,color:YELLOW,top:1.5}); }
+    fn wall(&mut self,x:f32,y:f32,w:f32,d:f32){ self.l.walls.push(Block{x,y,w,d,h:30.}); }
+    fn gate(&mut self,kind:&'static str,x:f32,z:f32,speed:f32,span:f32,height:f32,phase:f32,accel:f32){
+        self.l.gates.push(Gate{kind,x,z,speed,span,height,phase,accel});
+    }
+    fn spinner(&mut self,x:f32,z:f32,speed:f32,span:f32,cross:bool){
+        self.gate("spin",x,z,speed,span,26.,0.,0.);
+        if cross{ self.gate("spin",x,z,speed,span,26.,std::f32::consts::FRAC_PI_2,0.); }
+    }
+    fn path(&mut self,x:f32,y:f32,half:f32){ self.l.path.push([x,y,half]); }
+    fn stone(&mut self,x:f32,y:f32,w:f32,d:f32,blue:bool){ self.rect(x,y,w,d,if blue{BLUE}else{YELLOW}); }
+    // Neck: a short walled corridor between two rooms.
+    fn neck(&mut self,y_top:f32,len:f32,half:f32){
+        self.rect(0.,y_top-len/2.,half*2.,len,BLUE);
+        for s in [-1.,1.]{ self.wall(s*(half+6.),y_top-len/2.,12.,len); }
+    }
+    // A walled room with openings of `door` half width at both ends.
+    fn room(&mut self,y_top:f32,len:f32,half:f32,door:f32){
+        self.rect(0.,y_top-len/2.,half*2.,len,BLUE);
+        for s in [-1.,1.]{
+            self.wall(s*(half+6.),y_top-len/2.,12.,len);
+            for y in [y_top,y_top-len]{ self.wall(s*(door+half)/2.+s*6.,y,half-door,12.); }
         }
     }
-    tiles
 }
+
+/// The whole course, from the start pad (y>0) to the finish (most negative y).
+fn build()->Layout{
+    let mut b=B{l:Layout{pieces:vec![],walls:vec![],gates:vec![],path:vec![],checkpoints:vec![],finish:0.,arch:0.}};
+    // 1. Start pad.
+    b.trap(130.,300.,-180.,200.);
+    b.wall(0.,136.,600.,12.);
+    b.path(0.,130.,140.);b.path(0.,-170.,110.);
+    b.l.checkpoints.push(40.);
+    // 2. Stepping stones with little spinners on the blue ones (gaps of ~35-40: always a jump).
+    b.stone(0.,-265.,120.,95.,false);
+    for s in [-1.,1.]{ b.stone(s*190.,-265.,90.,90.,true); b.spinner(s*190.,-265.,0.06*s,40.,false); }
+    for s in [-1.,1.]{ b.stone(s*75.,-390.,100.,85.,false); }
+    b.stone(0.,-515.,120.,110.,true); b.spinner(0.,-515.,-0.05,50.,false);
+    for s in [-1.,1.]{ b.stone(s*175.,-515.,100.,85.,false); b.stone(s*80.,-640.,100.,85.,false); }
+    b.path(0.,-265.,30.);b.path(-75.,-390.,15.);b.path(-175.,-515.,15.);b.path(-80.,-640.,15.);
+    // 3. Platform with a big striped spinner.
+    b.trap(-725.,170.,-1065.,260.);
+    b.spinner(0.,-895.,0.045,125.,false);
+    b.path(0.,-735.,120.);b.path(0.,-1050.,200.);
+    b.l.checkpoints.push(-760.);
+    // 4. More stones.
+    for s in [-1.,1.]{ b.stone(s*120.,-1145.,100.,85.,false); b.stone(s*150.,-1385.,100.,100.,true); b.spinner(s*150.,-1385.,0.06*s,46.,false); }
+    b.stone(0.,-1145.,110.,100.,true); b.spinner(0.,-1145.,0.07,45.,false);
+    b.stone(0.,-1265.,150.,80.,false);
+    b.stone(0.,-1385.,100.,85.,false);
+    b.path(120.,-1145.,15.);b.path(0.,-1265.,40.);b.path(0.,-1385.,15.);
+    // 5. Hall of spinning discs.
+    b.neck(-1465.,185.,130.);
+    b.room(-1650.,800.,350.,130.);
+    b.neck(-2450.,150.,130.);
+    b.disc(-160.,-1850.,165.); b.spinner(-160.,-1850.,0.04,150.,false);
+    b.disc(170.,-1880.,165.); b.spinner(170.,-1880.,-0.035,150.,true);
+    b.disc(0.,-2200.,220.); b.spinner(0.,-2200.,0.03,205.,false);
+    b.path(0.,-1480.,50.);b.path(0.,-1700.,60.);b.path(0.,-2000.,160.);b.path(0.,-2400.,80.);b.path(0.,-2590.,50.);
+    b.l.checkpoints.push(-1500.);
+    // 6. Puncher room: an orange path through the middle, punchers on both sides, balls rolling around.
+    b.neck(-2600.,100.,130.);
+    b.room(-2700.,700.,380.,130.);
+    b.neck(-3400.,100.,130.);
+    for i in 0..10 {
+        let y=-2735.-i as f32*70.;
+        b.rect_at(0.,y,68.,66.,ORANGE,1.5);
+        b.rect_at(if i%2==0{-70.}else{70.},y,68.,66.,ORANGE,1.5);
+    }
+    for (k,y) in [-2800.,-2920.,-3040.,-3160.,-3280.].into_iter().enumerate(){
+        let s=if k%2==0{1.}else{-1.};
+        b.gate("pin",s*125.,y,84.,150.,1.,if s>0.{std::f32::consts::PI}else{0.},k as f32*21.);
+    }
+    for (x,y,a) in [(250.,-2950.,1.),(-240.,-3050.,1.),(290.,-3230.,0.),(-290.,-2840.,0.)]{
+        b.gate("pin",x,y,72.,120.,1.,std::f32::consts::FRAC_PI_2*if a>0.{1.}else{-1.},(x+y).abs()%60.);
+    }
+    for (k,y) in [-2850.,-2990.,-3120.,-3260.].into_iter().enumerate(){
+        let s=if k%2==0{1.}else{-1.};
+        b.gate("ball",s*270.,y,0.045,85.,20.,k as f32,0.);
+    }
+    b.path(0.,-2610.,40.);b.path(0.,-3050.,40.);b.path(0.,-3490.,40.);
+    b.l.checkpoints.push(-2620.);
+    // 7. Hammer bridge.
+    b.rect(0.,-3910.,300.,700.,BLUE);
+    for (k,z) in [-3700.,-3880.,-4060.].into_iter().enumerate(){ b.gate("hammer",0.,z,0.045+k as f32*0.006,HAMMER_ARM,1.05,k as f32*1.9,0.); }
+    b.path(0.,-3570.,60.);b.path(0.,-4250.,60.);
+    b.l.checkpoints.push(-3590.);
+    // 8. Bumper lane between rails.
+    b.rect(0.,-4570.,520.,500.,BLUE);
+    for s in [-1.,1.]{ b.wall(s*266.,-4570.,12.,500.); }
+    b.gate("bumper",0.,-4450.,0.03,70.,BUMPER_R,0.,0.);
+    b.gate("bumper",0.,-4660.,0.036,70.,BUMPER_R,2.,0.);
+    b.path(0.,-4330.,110.);b.path(0.,-4810.,110.);
+    b.l.checkpoints.push(-4345.);
+    // 9. Last stones.
+    b.stone(0.,-4905.,140.,100.,true); b.spinner(0.,-4905.,0.06,60.,false);
+    for s in [-1.,1.]{ b.stone(s*110.,-5030.,100.,85.,false); }
+    b.stone(0.,-5155.,140.,100.,true); b.spinner(0.,-5155.,-0.07,60.,false);
+    b.path(0.,-4905.,30.);b.path(-110.,-5030.,15.);b.path(0.,-5155.,30.);
+    // 10. Finish: a yellow carpet between rails, under the arch.
+    b.trap(-5245.,200.,-5720.,300.);
+    b.rect_at(0.,-5480.,300.,300.,CARPET,1.5);
+    for s in [-1.,1.]{ b.wall(s*156.,-5470.,10.,250.); }
+    b.path(0.,-5255.,70.);b.path(0.,-5700.,70.);
+    b.l.checkpoints.push(-5270.);
+    b.l.arch=-5420.;
+    b.l.finish=-5420.;
+    b.l
+}
+fn inside(p:&Piece,x:f32,y:f32,m:f32)->bool{
+    if p.kind=="disc"{ return (x-p.x).hypot(y-p.y)<=p.r+m; }
+    let n=p.pts.len();
+    (0..n).all(|i|{
+        let a=p.pts[i];let c=p.pts[(i+1)%n];
+        let (ex,ey)=(c[0]-a[0],c[1]-a[1]);
+        let len=ex.hypot(ey).max(0.001);
+        // Clockwise outline (as built): inside is on the right of each edge.
+        (ex*(y-a[1])-ey*(x-a[0]))/len<=m
+    })
+}
+pub fn ground(x:f32,y:f32)->bool{ layout().pieces.iter().any(|p|inside(p,x,y,6.)) }
+fn path_at(y:f32)->[f32;3]{
+    let p=&layout().path;
+    if y>=p[0][1]{return p[0];}
+    for w in p.windows(2){
+        if y<=w[0][1] && y>=w[1][1]{
+            let t=(w[0][1]-y)/(w[0][1]-w[1][1]).max(0.001);
+            return [0,1,2].map(|i|w[0][i]+(w[1][i]-w[0][i])*t);
+        }
+    }
+    *p.last().unwrap()
+}
+pub fn gates()->Vec<Gate>{ layout().gates.clone() }
 pub fn start(f:&mut Fighter){
     f.x=[0.,-74.,74.,-148.,148.][f.slot%5];
-    f.y=(f.slot/5) as f32*54.;
+    f.y=90.-(f.slot/5) as f32*45.;
     f.elevation=0.;
 }
 fn restore(f:&mut Fighter) {
-    start(f);
-    if f.checkpoint>0{f.y=-63.*f.checkpoint as f32;}
+    let cps=&layout().checkpoints;
+    let y=cps[(f.checkpoint.max(0) as usize).min(cps.len()-1)];
+    let p=path_at(y);
+    f.x=p[0]+((f.slot%5) as f32-2.)*(p[2]*0.4).min(30.);
+    f.y=y+((f.slot/5) as f32)*-14.;
     f.velocity=[0.;2];f.run=[0.;2];f.hit_flash=14;f.grace=3;
 }
+/// Rails and walls are solid; standing punchers too.
+fn collide(f:&mut Fighter,gates:&[Gate]){
+    const R:f32=16.;
+    for w in &layout().walls{
+        let (hx,hy)=(w.w/2.+R,w.d/2.+R);
+        let (dx,dy)=(f.x-w.x,f.y-w.y);
+        if dx.abs()<hx && dy.abs()<hy && f.lift<w.h{
+            let (px,py)=(hx-dx.abs(),hy-dy.abs());
+            if px<py { f.x+=px*dx.signum(); f.velocity[0]*=-0.3; }
+            else { f.y+=py*dy.signum(); f.velocity[1]*=-0.3; }
+        }
+    }
+    for g in gates.iter().filter(|g|g.kind=="pin"){
+        let (dx,dy)=(f.x-g.x,f.y-g.z);
+        let d=dx.hypot(dy);
+        if d<R+20. && d>0.01 { let k=(R+20.-d)/d; f.x+=dx*k; f.y+=dy*k; }
+    }
+}
 pub fn steer(f:&Fighter, tick:u32, gates:&[Gate])->([f32;2],bool,bool){
-    let x=(f.slot as i32%5-2) as f32*46.;
-    let mut target=x;
+    let look=path_at(f.y-70.);
+    let lane=((f.slot%5) as f32-2.)/2.;
+    let mut target=look[0]+lane*look[2]*0.55;
     let mut jump=false;
     let mut wait=false;
     for g in gates{
         let d=f.y-g.z;
-        if d>0. && d<185. && g.kind=="slide"{
-            target=if ((tick as f32+d/4.3)*g.speed).sin()>0.{-121.}else{121.};
-        }
-        if (34.0..64.0).contains(&d) && g.kind=="bar"{jump=true;}
         if g.kind=="spin" && d.abs()<g.span+40. {
             // Jump just before the beam sweeps over you.
-            let (x,z)=(f.x,d);
+            let (x,z)=(f.x-g.x,d);
             let psi=z.atan2(x);
             let a=g.angle(tick);
             let gap=if g.speed>0.{(psi-a).rem_euclid(std::f32::consts::PI)}else{(a-psi).rem_euclid(std::f32::consts::PI)};
             let soon=gap/g.speed.abs();
             if x.hypot(z)<g.span+30. && soon>2. && soon<6.5 {jump=true;}
+            // Keep away from the hub of big spinners, where the beam is hard to time.
+            if g.span>100. && x.hypot(z)<g.span+20. && x.abs()<80. {
+                target=g.x+if f.slot%2==0{-85.}else{85.};
+            }
         }
-        // Wall pistons never reach the middle of the track.
-        if d>-40. && d<200. && g.kind=="punch"{ target=0.; }
         // Run under the hammer only once it has swung away from your lane.
         if d>20. && d<120. && g.kind=="hammer"{
             let ahead=tick+((d-10.)/4.) as u32;
             let (hx,hy,_)=g.hammer(ahead);
             if (hx-f.x).abs()<90. && hy<110. { wait=true; }
+        }
+        // Wait for a puncher whose glove is about to cross your way.
+        if g.kind=="pin" && d>0. && d<90. {
+            let (e,dir)=g.pin(tick+6);
+            let (ox,oz)=(f.x-g.x,f.y-50.-g.z);
+            let along=ox*dir[0]+oz*dir[1];
+            let across=(ox*dir[1]-oz*dir[0]).abs();
+            if e>0.1 && across<60. && along>0. && along<g.span+60. { wait=true; }
         }
         // Slip between the bumpers.
         if d>-30. && d<220. && g.kind=="bumper"{
@@ -235,9 +407,16 @@ pub fn steer(f:&Fighter, tick:u32, gates:&[Gate])->([f32;2],bool,bool){
             target=if (gaps[0]-f.x).abs()<(gaps[1]-f.x).abs(){gaps[0]}else{gaps[1]};
         }
     }
-    let ahead=((-f.y-51.)/63.).ceil() as i32;
-    if (ahead..=ahead+1).any(|row|is_gap(row) && (36.0..58.0).contains(&(f.y+row as f32*63.))){jump=true;target=f.x;}
-    let mut direction=unit((target-f.x)*0.027,if wait{0.}else{-1.});
+    // Jump across gaps: the floor ends just ahead and there is somewhere to land.
+    let land=path_at(f.y-105.);
+    if ground(f.x,f.y) && !ground(f.x,f.y-30.) {
+        // A gap ahead: head for the next stone (no lane offset), then jump.
+        target=land[0];
+        let side=(land[0]-f.x).signum();
+        if (f.x-land[0]).abs()>90. && ground(f.x+side*24.,f.y) { wait=true; }
+        else if !ground(f.x,f.y-22.) || (f.x-land[0]).abs()>40. { jump=true; wait=false; }
+    }
+    let mut direction=unit((target-f.x)*0.03,if wait{0.}else{-1.});
     for v in &mut direction {*v*=if wait{0.5}else{0.61+0.042*(f.slot%6) as f32};}
     (direction,false,jump && f.air==0)
 }
@@ -247,13 +426,14 @@ impl Match{
         game.race=true;
         game.mode=1;
         game.gates=gates();
-        game.tiles=tiles();
+        game.tiles=vec![];
         game.wear.clear();
         game.fighters.iter_mut().for_each(start);
         game
     }
     pub fn race_step(&mut self){
         let mut place=self.fighters.iter().filter(|p|p.place>0).count();
+        let l=layout();
         for f in self.fighters.iter_mut().filter(|p|p.alive && p.place==0){
             if f.shield==0 && f.hit_flash==0 {
                 if let Some((kind,v))=self.gates.iter().find_map(|g|g.shove(f,self.tick).map(|v|(g.kind,v))){
@@ -262,17 +442,18 @@ impl Match{
                     if kind=="bar"||kind=="slide"{f.y+=19.;}
                 }
             }
+            collide(f,&self.gates);
             if f.air==0 {
-                if self.tiles.iter().any(|t|t.supports(f.x,f.y,self.tick)){
+                if ground(f.x,f.y){
                     f.grace=3;
-                    for r in checkpoint_rows(){if f.y<=-63.*r as f32 {f.checkpoint=f.checkpoint.max(r);}}
+                    for (i,&c) in l.checkpoints.iter().enumerate(){ if f.y<=c {f.checkpoint=f.checkpoint.max(i as i32);} }
                 }else if f.grace>0{f.grace-=1;}else{restore(f);}
             }
-            if f.y<=FINISH && f.x.abs()<=245.{
+            if f.y<=l.finish && f.x.abs()<=150.{
                 place+=1;f.place=place;f.air=0;f.lift=0.;f.flip=false;f.pulse=0;f.dash_flash=0;
                 if self.winner.is_none(){self.winner=Some(f.id);self.finish_at=(self.tick+750).min(self.finish_at);}
             }
-            if f.y<FINISH-118. || f.y>320. {restore(f);}
+            if f.y<l.finish-400. || f.y>320. {restore(f);}
         }
         if self.tick>=self.finish_at || self.fighters.iter().all(|p|!p.alive || p.place>0){
             self.over=true;self.reset_in=60;
@@ -283,49 +464,54 @@ impl Match{
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn human(g:&mut Match)->&mut Fighter{ let f=&mut g.fighters[0];f.bot=false;f }
     #[test]
-    fn race_has_gaps_and_checkpoint_recovery(){
-        let mut g=Match::race(4);g.starts_in=0;
-        let f=&mut g.fighters[0];f.bot=false;f.y=-570.;
-        g.step();assert_eq!(g.fighters[0].checkpoint,9);
-        g.fighters[0].y=-1008.;
-        for _ in 0..4{g.step();}
-        assert_eq!(g.fighters[0].y,-567.);
-        assert!(g.breaking.is_empty());
+    fn course_is_connected_and_checkpoints_are_on_the_floor(){
+        let l=layout();
+        for &c in &l.checkpoints{ let p=path_at(c); assert!(ground(p[0],c),"checkpoint {c}"); }
+        // Every gap along the bot route is short enough to jump (< 90 units).
+        let mut y=120.;let mut gap=0.;
+        while y>l.finish-200.{ let p=path_at(y); if ground(p[0],y){gap=0.;}else{gap+=5.;assert!(gap<90.,"gap at {y}");} y-=5.; }
+        assert!(l.walls.len()>10 && l.gates.len()>20);
     }
     #[test]
-    fn jump_clears_bar_and_finisher_keeps_place(){
+    fn walls_block_and_falling_returns_to_checkpoint(){
         let mut g=Match::race(4);g.starts_in=0;
-        let f=&mut g.fighters[0];f.bot=false;f.y=-220.;
-        g.step();assert!(g.fighters[0].velocity[1]>0.);
-        let f=&mut g.fighters[0];f.hit_flash=0;f.velocity=[0.;2];f.y=-220.;f.air=13;
-        g.step();assert_eq!(g.fighters[0].hit_flash,0);
-        g.fighters[0].y=FINISH;g.step();
-        assert_eq!(g.winner,Some(0));assert_eq!(g.fighters[0].place,1);
+        let f=human(&mut g);f.x=345.;f.y=-1900.;f.input.x=1.;
+        for _ in 0..10{g.step();}
+        assert!(g.fighters[0].x<=335.,"rail holds you in: {}",g.fighters[0].x);
+        assert_eq!(g.fighters[0].checkpoint,2);
+        let f=&mut g.fighters[0];f.x=0.;f.y=-1440.;f.input.x=0.;f.hit_flash=0;f.air=0;
+        for _ in 0..5{g.step();}
+        assert!((g.fighters[0].y-(-1500.)).abs()<20.,"back at the hall: {}",g.fighters[0].y);
+    }
+    #[test]
+    fn finish_line_places_runners(){
+        let mut g=Match::race(4);g.starts_in=0;
+        let fin=finish();
+        human(&mut g).y=fin+5.;g.fighters[0].x=0.;g.fighters[0].input.y=-1.;
+        for _ in 0..6{g.step();}
+        assert_eq!(g.winner,Some(g.fighters[0].id));assert_eq!(g.fighters[0].place,1);
         assert!(!g.over);
-        g.fighters[1].bot=false;g.fighters[1].y=FINISH;g.step();
-        assert!(g.over);assert_eq!(g.fighters[1].place,2);
     }
     #[test]
-    fn new_traps_throw_you(){
+    fn every_trap_throws_you(){
         let all=gates();
-        for kind in ["hammer","punch","bumper","spin"]{
+        for kind in ["hammer","bumper","spin","pin","ball"]{
             let g=all.iter().find(|g|g.kind==kind).unwrap();
             let mut f=Fighter::new(9,false,0,false);
             let mut thrown=false;
-            'search: for tick in 0..400 { for x in (-240..=240).step_by(20) {
-                f.x=x as f32;f.y=g.z;f.lift=0.;
+            'search: for tick in 0..400 { for x in (-300..=300).step_by(10) { for dz in [-40,-20,0,20,40] {
+                f.x=g.x+x as f32;f.y=g.z+dz as f32;f.lift=0.;
                 if let Some(v)=g.shove(&f,tick){ assert!(v[0].abs()+v[1].abs()>9.,"{kind} pushes hard");thrown=true;break 'search; }
-            }}
+            }}}
             assert!(thrown,"{kind} can hit you");
         }
-        // Every section has its own mix.
-        assert!(LAYOUT.windows(2).all(|w|w[0]!=w[1]));
     }
     #[test]
     fn bots_can_finish(){
         let mut g=Match::race(8);
         for _ in 0..(RACE_TICKS+400){g.step();if g.over{break;}}
-        assert!(g.over && g.winner.is_some());
+        assert!(g.over && g.winner.is_some(),"tick {} best {:?}",g.tick,g.fighters.iter().map(|f|f.y as i32).collect::<Vec<_>>());
     }
 }

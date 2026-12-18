@@ -258,8 +258,8 @@ body .wr-leave{grid-column:2;margin-top:0;min-height:26px}
   .in-match .match-controls .actions button::before{width:22px!important;height:22px!important}
   .in-match .match-controls .actions #jump{right:0;bottom:0;width:calc(var(--pad-size,1)*104px)!important;height:calc(var(--pad-size,1)*104px)!important;font-size:13px!important;font-weight:900}
   .in-match .match-controls .actions #jump::before{width:42px!important;height:42px!important}
-  .in-match .match-controls .actions #push{right:calc(var(--pad-size,1)*112px);bottom:calc(var(--pad-size,1)*4px);width:calc(var(--pad-size,1)*62px)!important;height:calc(var(--pad-size,1)*62px)!important}
-  .in-match .match-controls .actions #dash{right:calc(var(--pad-size,1)*8px);bottom:calc(var(--pad-size,1)*112px);width:calc(var(--pad-size,1)*62px)!important;height:calc(var(--pad-size,1)*62px)!important}
+  .in-match .match-controls .actions #dash{right:calc(var(--pad-size,1)*112px);bottom:calc(var(--pad-size,1)*4px);width:calc(var(--pad-size,1)*66px)!important;height:calc(var(--pad-size,1)*66px)!important}
+  .in-match .match-controls .actions #push{right:calc(var(--pad-size,1)*8px);bottom:calc(var(--pad-size,1)*112px);width:calc(var(--pad-size,1)*62px)!important;height:calc(var(--pad-size,1)*62px)!important}
   .in-match .match-controls .actions #skill{right:calc(var(--pad-size,1)*96px);bottom:calc(var(--pad-size,1)*92px);width:calc(var(--pad-size,1)*54px)!important;height:calc(var(--pad-size,1)*54px)!important}
   .in-match .match-controls .actions button:active:not(:disabled){transform:scale(.93)!important}
   .right-hand .in-match .match-controls .actions,.in-match.right-hand .match-controls .actions{transform:scaleX(-1)}

@@ -25,7 +25,7 @@ const jump = byId("jump");
 const dash = byId("dash");
 const countdown = byId("countdown");
 const matchStatus = byId("match-status");
-let roomTiles = [], baseTimes = [], gates=[],finish=-1764;
+let roomTiles = [], baseTimes = [], gates=[],finish=-1764,course=null;
 const mode=byId("mode");
 let leaving = false;
 byId("leave-match").addEventListener("click",()=>{
@@ -182,6 +182,12 @@ function predictionStep(x,y){
   pred.rx+=(dir[0]*speed-pred.rx)*acc; pred.ry+=(dir[1]*speed-pred.ry)*acc;
   pred.px=pred.x; pred.py=pred.y;
   pred.x+=pred.rx+pred.vx; pred.y+=pred.ry+pred.vy;
+  // Rails on the course are solid: don't predict running through them.
+  if(course) for(const w of course.walls){
+    const hx=w.w/2+16, hy=w.d/2+16, dx=pred.x-w.x, dy=pred.y-w.y;
+    if(Math.abs(dx)<hx && Math.abs(dy)<hy){ const px=hx-Math.abs(dx), py=hy-Math.abs(dy);
+      if(px<py){pred.x+=px*Math.sign(dx);pred.vx=0;} else {pred.y+=py*Math.sign(dy);pred.vy=0;} }
+  }
   pred.vx*=.87; pred.vy*=.87;
   if(pred.air>0) pred.air--;
   if(pred.air===0) pred.flip=false;
@@ -207,7 +213,7 @@ function sendInput() {
   const [x,y] = movement();
   socket.send(JSON.stringify({x,y,skill:skillCount,push:pushCount,jump:jumpCount,dash:dashCount,start:startCount,map:mapChoice}));
 }
-const prefsKey="last-one-touch-v4";
+const prefsKey="last-one-touch-v5";
 const zone=byId("pad-zone");
 // On phones the left half moves (joystick appears under the thumb), the right half turns the camera.
 const defaults={mode:coarse?"float":"fixed",right:false,size:100,fade:5,speed:100};
@@ -243,15 +249,18 @@ byId("pad-reset").onclick=()=>{prefs={...defaults};configureTouch();};
 // How strongly the camera turns by itself when you run sideways (Roblox-style follow).
 const followStrength=[0,.9,1.8];
 const followSelect=byId("cam-follow");
-let followLevel=1;
-try{const v=Number(localStorage.getItem("last-one-cam-follow"));if([0,1,2].includes(v)&&localStorage.getItem("last-one-cam-follow")!==null)followLevel=v;}catch{}
+// Stumble Guys style by default: the camera only turns when you swipe it.
+const followKey="last-one-cam-follow-v2";
+let followLevel=0;
+try{const v=Number(localStorage.getItem(followKey));if([0,1,2].includes(v)&&localStorage.getItem(followKey)!==null)followLevel=v;}catch{}
 followSelect.value=String(followLevel);
 const applyFollow=()=>{if(arena3D?.chase)arena3D.chase.follow=followStrength[followLevel];};
 applyFollow();
-followSelect.addEventListener("change",()=>{followLevel=Number(followSelect.value);applyFollow();try{localStorage.setItem("last-one-cam-follow",String(followLevel));}catch{}});
+followSelect.addEventListener("change",()=>{followLevel=Number(followSelect.value);applyFollow();try{localStorage.setItem(followKey,String(followLevel));}catch{}});
 // Ready-made control schemes: movement style, button size and camera in one tap.
 const presets={
-  easy:{pad:{mode:"float",size:115,fade:5,speed:100},camera:"chase"},
+  stumble:{pad:{mode:"float",size:110,fade:5,speed:110},camera:"chase",follow:0},
+  easy:{pad:{mode:"float",size:115,fade:5,speed:100},camera:"chase",follow:1},
   classic:{pad:{mode:"float",size:105,fade:5,speed:120},camera:"chase"},
   stick:{pad:{mode:"fixed",size:115,fade:0,speed:100},camera:"chase"},
   arrows:{pad:{mode:"arrows",size:115,fade:0,speed:100},camera:"chase"},
@@ -259,6 +268,7 @@ const presets={
 function applyPreset(name){
   const p=presets[name];if(!p)return;
   Object.assign(prefs,p.pad,{preset:name});
+  if(p.follow!==undefined){followLevel=p.follow;followSelect.value=String(followLevel);applyFollow();try{localStorage.setItem(followKey,String(followLevel));}catch{}}
   configureTouch();
   window.dispatchEvent(new CustomEvent("last-one-camera",{detail:p.camera}));
   markPreset();
@@ -268,7 +278,7 @@ function markPreset(){
 }
 document.querySelectorAll("#presets [data-preset]").forEach(b=>b.addEventListener("click",()=>applyPreset(b.dataset.preset)));
 // Phones start with the easy scheme: no camera swiping needed.
-if(coarse && !prefs.preset) setTimeout(()=>applyPreset("easy"),0); else markPreset();
+if(coarse && !prefs.preset) setTimeout(()=>applyPreset("stumble"),0); else markPreset();
 byId("match-settings").onclick=()=>{resetControls();byId("options").showModal();byId("touch-panel").scrollIntoView({block:"nearest"});};
 function updateTouch(event) {
   const rect=stick.getBoundingClientRect();
@@ -434,7 +444,7 @@ byId("lobby").addEventListener("submit", event => {
     } else if (data.you !== undefined) {
       you = data.you;
     } else if (data.tiles && !data.fighters) {
-      roomTiles = data.tiles;gates=data.gates||[];finish=data.finish??-1764;
+      roomTiles = data.tiles;gates=data.gates||[];finish=data.finish??-1764;course=data.course||null;
       baseTimes = roomTiles.map(t=>t.falls_at);
     } else if (data.fighters) {
       // Rebuild every deadline from the map each frame: floor 0 is fixed, lower floors count
@@ -499,7 +509,7 @@ byId("lobby").addEventListener("submit", event => {
         if(performance.now()>deadline || waiting || !player?.alive || data.over) queued.delete(button);
         else if(!button.disabled) {queued.delete(button); ability(button);}
       }
-      for (const [button, label, ticks] of [[push, "Толчок", player?.cooldown], [dash, "Рывок", player?.dash_cooldown]]) {
+      for (const [button, label, ticks] of [[push, "Толчок", player?.cooldown], [dash, "Нырок", player?.dash_cooldown]]) {
         const title = ticks > 0 && !waiting && !data.over && player?.alive ? `${label} · ${Math.ceil(ticks / 30)} с` : label;
         if (button.textContent !== title) button.textContent = title;
       }
@@ -721,7 +731,7 @@ function draw(now) {
       if(prev) prev={...prev,fighters:prev.fighters.map(f=>fix(f,sx-dx*alpha,sy-dy*alpha))};
     }
     arena3D.draw({
-      tiles: latest.tiles,gates,finish,race:latest.race,capacity:latest.capacity,
+      tiles: latest.tiles,gates,finish,course,race:latest.race,capacity:latest.capacity,
       fighters,
       tick: drawTick,
       winner: latest.winner,

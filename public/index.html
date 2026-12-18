@@ -21,13 +21,13 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="apple-touch-icon" href="/art/logo.png">
 <title>LAST ONE</title>
-<link rel="stylesheet" href="style.css?v=land-19">
-<script type="module" src="scene.js?v=land-19"></script>
+<link rel="stylesheet" href="style.css?v=land-21">
+<script type="module" src="scene.js?v=land-21"></script>
 <link rel="stylesheet" href="/hall.css?v=4">
-<link rel="stylesheet" href="/season.css?v=land-19">
-<script defer src="/orient.js?v=land-19"></script>
-<script defer src="/picker.js?v=land-19"></script>
-<script defer src="/season.js?v=land-19"></script>
+<link rel="stylesheet" href="/season.css?v=land-21">
+<script defer src="/orient.js?v=land-21"></script>
+<script defer src="/picker.js?v=land-21"></script>
+<script defer src="/season.js?v=land-21"></script>
 </head>
 <body>
 <main>
@@ -48,6 +48,7 @@
     <section id="touch-panel">
       <h3>Управление на телефоне</h3>
       <div id="presets" role="radiogroup" aria-label="Вариант управления">
+        <button type="button" data-preset="stumble"><b>Как в Stumble Guys</b><small>Джойстик там, где ставишь левый палец. Камера крутится только свайпом правого пальца. Большой «Прыжок», рядом «Нырок».</small></button>
         <button type="button" data-preset="easy"><b>Лёгкое</b><small>Камера за спиной и сама разворачивается за тобой. Левый палец бежит, правый жмёт кнопки.</small></button>
         <button type="button" data-preset="classic"><b>Классика</b><small>Камера за спиной, кнопки поменьше. Левый палец бежит, правый крутит камеру.</small></button>
         <button type="button" data-preset="stick"><b>Джойстик</b><small>Неподвижный джойстик в углу, камера за спиной.</small></button>
@@ -145,8 +146,8 @@
     </div>
     <footer class="match-controls">
       <div id="pad-zone"></div><div id="stick" aria-label="Сенсорное управление"><div id="knob"></div><div id="arrows"><i>▲</i><i>◀</i><i>▶</i><i>▼</i></div></div>
-      <small>WASD или стрелки<span class="camera-hint"> · Мышь или Q / F — поворот · R — за спину</span><br>Пробел ×2 — двойное сальто · E — толчок · Shift — рывок · X — навык</small>
-      <div class="actions"><button type="button" id="skill" hidden disabled>Щит</button><button id="jump" type="button" disabled>Прыжок</button><button id="push" type="button" disabled>Толчок</button><button id="dash" type="button" disabled>Рывок</button></div>
+      <small>WASD или стрелки<span class="camera-hint"> · Мышь или Q / F — поворот · R — за спину</span><br>Пробел ×2 — двойное сальто · E — толчок · Shift — нырок · X — навык</small>
+      <div class="actions"><button type="button" id="skill" hidden disabled>Щит</button><button id="jump" type="button" disabled>Прыжок</button><button id="push" type="button" disabled>Толчок</button><button id="dash" type="button" disabled>Нырок</button></div>
     </footer>
   </div>
   <dialog id="skin-picker">
