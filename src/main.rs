@@ -390,8 +390,8 @@ fn tile_center(q: i32, r: i32) -> (f32, f32) {
     (HEX * 3.0_f32.sqrt() * (q as f32 + r as f32 / 2.0), HEX * 1.5 * r as f32)
 }
 
-// Every room uses the same five-ring arena (91 tiles a floor).
-const RADIUS:i32=5;
+// Every room uses the same seven-ring arena (169 tiles a floor).
+const RADIUS:i32=7;
 const FIRST_FALL:u32=270;
 const SPAWNS:[(i32,i32);20]=[
     (0,2),(2,0),(0,-2),(-2,0),(-2,2),(2,-2),
@@ -405,7 +405,7 @@ fn lava_hex(_large: bool) -> Vec<Tile> {
         for r in -radius..=radius {
             let ring = q.abs().max(r.abs()).max((q + r).abs());
             if ring <= radius {
-                cells.push((ring, (q * 19 + r * 31).rem_euclid(97), q, r));
+                cells.push((ring, (q * 19 + r * 31).rem_euclid(173), q, r));
             }
         }
     }
@@ -413,8 +413,8 @@ fn lava_hex(_large: bool) -> Vec<Tile> {
     cells.into_iter().enumerate().map(|(index, (_, _, q, r))| {
         let (x, y) = tile_center(q, r);
         let index = index as u32;
-        // Outer rings go first; the last tile falls after about a minute.
-        let falls_at = FIRST_FALL + index * 22 - index.saturating_sub(55) * 10;
+        // Outer rings go first; the last tile falls after about 80 s.
+        let falls_at = FIRST_FALL + index * 15 - index.saturating_sub(110) * 6;
         Tile { x, y, layer:0, rel:0, falls_at, height: 0.0 }
     }).collect()
 }

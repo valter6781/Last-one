@@ -35,6 +35,9 @@ export class ChaseCamera {
   private stickInput=false;
   private autoTurn=false;
   private targetPitch=defaultPitch;
+  // Seconds since the player last turned the camera by hand, and whether they are running.
+  private sinceManual=10;
+  private moving=false;
   private targetDistance=defaultDistance;
   private x=0;
   private y=0;
@@ -82,6 +85,7 @@ export class ChaseCamera {
     this.targetPitch=defaultPitch;
   }
   turn(dx:number,dy:number){
+    if(dx) this.sinceManual=0;
     if(dx){
       if(this.autoTurn && this.inputAngle===undefined)this.targetYaw=this.yaw;
       this.autoTurn=false;
@@ -144,6 +148,13 @@ export class ChaseCamera {
 
   update(dt:number,x:number,z:number,floor:number,jump:number,aspect:number,snap=false){
     this.turn((Number(this.keys.has("KeyF"))-Number(this.keys.has("KeyQ")))*dt*2.45,0);
+    this.sinceManual+=dt;
+    // Gentle follow: while you keep running roughly away from the camera, it slowly settles
+    // behind you. It never swings when you run sideways or towards it, and waits after a swipe.
+    if(this.stickInput && this.moving && this.sinceManual>1.2 && !this.autoTurn){
+      const diff=shortest(this.course-this.targetYaw);
+      if(Math.abs(diff)<1.2) this.targetYaw+=diff*Math.min(1,dt*.9);
+    }
     // Choose the short arc once, when the target changes. A per-frame wrap
     // near 180 degrees can reverse the turn while inertia is still decaying.
     this.yaw=this.autoTurn?this.pivot.step(this.yaw,this.targetYaw,dt,10.8,1.03)
@@ -152,8 +163,8 @@ export class ChaseCamera {
     this.facing+=shortest(this.course-this.facing)*(1-Math.exp(-dt*17));
     this.pitch=this.tilt.step(this.pitch,this.targetPitch,dt,21);
     this.distance=this.boom.step(this.distance,this.targetDistance,dt,16);
-    this.x=this.followX.step(this.x,x,dt,29);
-    this.z=this.followZ.step(this.z,z,dt,29);
+    this.x=this.followX.step(this.x,x,dt,14);
+    this.z=this.followZ.step(this.z,z,dt,14);
     const height=floor+jump*.42;
     this.y=snap?height:this.followY.step(this.y,height,dt,17);
     const portrait=clamp(1/Math.max(.4,aspect)-1,0,1);
@@ -170,9 +181,16 @@ export class ChaseCamera {
     const speed=Math.min(1,Math.hypot(dx,dy));
     if(speed<.001){
       this.inputAngle=undefined;
+      this.moving=false;
       return [0,0];
     }
     const angle=Math.atan2(-dx,-dy);
+    if(stick){
+      // Mobile games: the stick moves you relative to the screen and never yanks the view.
+      this.course=this.yaw+angle;
+      this.inputAngle=angle;this.stickInput=stick;this.moving=true;
+      return [Math.sin(this.course)*speed,Math.cos(this.course)*speed];
+    }
     if(this.inputAngle===undefined || stick!==this.stickInput){
       const base=this.autoTurn && Math.abs(angle)<.001?this.targetYaw:this.yaw;
       this.course=base+angle;

@@ -373,14 +373,14 @@ class Arena3D {
     if(frame.race && frame.gates)this.course.update(frame.gates,frame.finish??-1764,frame.tick-1+frame.alpha);
     // On the long course the lava follows the runner.
     this.molten.position.set(0,frame.race?-137:-396,frame.race?(target?.y??0)-600:0);
-    this.molten.scale.setScalar(frame.race?4.6:1.85);
+    this.molten.scale.setScalar(frame.race?4.6:2.35);
     this.uplight.position.set(target?.x??0,floor-32,(target?.y??0)+125);
     this.key.target.position.set(target?.x??0,floor,target?.y??0);
     this.key.position.copy(this.key.target.position).add(this.keyOffset);
     if(frame.tick===0) this.collapseTimes.clear();
     if(this.largeArena!==large){
       this.largeArena=large;
-      this.scenery.scale.set(large?1.42:1,1,large?1.42:1);
+      this.scenery.scale.set(large?1.8:1,1,large?1.8:1);
       this.collapseTimes.clear();
     }
     const t=now*.001;
@@ -620,16 +620,16 @@ class Arena3D {
       const x=T.MathUtils.lerp(previous.x,player.x,frame.alpha);
       const z=T.MathUtils.lerp(previous.y,player.y,frame.alpha);
       const elevation=T.MathUtils.lerp(previous.elevation??0,player.elevation??0,frame.alpha);
-      const nearRim=T.MathUtils.smoothstep(Math.hypot(x,z),260,400);
+      const nearRim=T.MathUtils.smoothstep(Math.hypot(x,z),380,540);
       const narrow=T.MathUtils.clamp(1/Math.max(this.camera.aspect,.55)-1,0,.7);
       const boom=386+narrow*58+nearRim*18;
       this.desiredFocus.set(x,elevation+35,z-24);
       this.goal.set(x,elevation+266+narrow*54+nearRim*42,z+boom);
       const radius=Math.hypot(this.goal.x,this.goal.z);
       // Keep the camera inside the crater on the arena; on the long race track it just follows the runner.
-      if(radius>600 && !frame.race){
-        this.goal.x*=600/radius;
-        this.goal.z*=600/radius;
+      if(radius>760 && !frame.race){
+        this.goal.x*=760/radius;
+        this.goal.z*=760/radius;
       }
       const dt=Math.max(0,Math.min(100,frame.now-this.lastCameraFrame));
       const blend=this.lastCameraFrame?1-Math.exp(-dt/175):1;
@@ -942,7 +942,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-10";
+    runtime.src="game.js?v=land-11";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;
