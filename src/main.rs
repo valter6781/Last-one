@@ -986,7 +986,10 @@ async fn main() {
         .route("/season", get(season::read).post(season::claim))
         .with_state(lobby)
         .merge(telegram_routes)
-        .fallback_service(ServeDir::new("public"));
+        .fallback_service(ServeDir::new("public"))
+        // Always revalidate, so Telegram and phones pick up a new version right after a deploy.
+        .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
+            axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-cache")));
     // LAST_ONE_ADDR wins; hosting platforms pass PORT and need all interfaces.
     let address = std::env::var("LAST_ONE_ADDR").ok()
         .or_else(|| std::env::var("PORT").ok().map(|port| format!("0.0.0.0:{port}")))

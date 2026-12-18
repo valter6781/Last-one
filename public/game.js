@@ -304,6 +304,7 @@ async function shareInvite(button){
 }
 byId("friends-share").addEventListener("click",e=>shareInvite(e.currentTarget));
 byId("friends-start").addEventListener("click",()=>{startCount++;sendInput();});
+byId("friends-leave").addEventListener("click",()=>{leaving=true;socket?.close();});
 document.querySelectorAll("#map-pick [data-map]").forEach(b=>b.addEventListener("click",()=>{mapChoice=Number(b.dataset.map);sendInput();}));
 // "Друзья" in the menu opens a private room right away; the host presses Start when everyone is in.
 byId("invite").addEventListener("click", () => {
