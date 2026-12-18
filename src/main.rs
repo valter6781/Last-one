@@ -126,8 +126,8 @@ mod royale_tests {
         // Standing still does nothing during the opening, then arms the tile with a long warning.
         for _ in 0..WEAR_FROM{g.step();}
         assert!(g.tiles[centre].falls_at>WEAR_FROM+100);
-        for _ in 0..45{g.step();}
-        assert_eq!(g.tiles[centre].falls_at,WEAR_FROM+44+WEAR_FUSE);
+        for _ in 0..30{g.step();}
+        assert_eq!(g.tiles[centre].falls_at,WEAR_FROM+29+WEAR_FUSE);
         for level in 1..=2 {
             while g.fighters[0].layer<level && g.tick<2000{g.step();}
             assert_eq!(g.fighters[0].layer,level);
@@ -383,7 +383,7 @@ fn tenth<S: serde::Serializer>(v: &f32, s: S) -> Result<S::Ok, S::Error> { s.ser
 
 const NAMES: [&str;20] = ["Nova","Boba","LuckyCat","Mochi","Sky","Rin","Satoshi","Echo","Zika","Tobi","Fox","Nyx","Milo","Juno","Storm","Niko","Kira","DeGen","Pixel","Luna"];
 const FLAGS: [&str;12] = ["UA","PL","JP","DE","FR","IT","NL","CA","US","GB","BR","ES"];
-const SKINS: u8 = 11;
+const SKINS: u8 = 13;
 fn nickname(input: &str) -> String {
     let result:String=input.chars().filter(|c| c.is_alphanumeric() || *c=='_' || *c=='-').take(12).collect();
     if result.is_empty() { "Игрок".to_owned() } else { result }
@@ -438,10 +438,10 @@ fn tile_center(q: i32, r: i32) -> (f32, f32) {
 
 // Every room uses the same seven-ring arena (169 tiles a floor).
 const RADIUS:i32=7;
-const FIRST_FALL:u32=270;
+const FIRST_FALL:u32=180;
 // Standing still heats a tile only after the opening, and the warning lasts ~1.8 s.
-const WEAR_FROM:u32=150;
-const WEAR_FUSE:u32=54;
+const WEAR_FROM:u32=90;
+const WEAR_FUSE:u32=42;
 const SPAWNS:[(i32,i32);20]=[
     (0,2),(2,0),(0,-2),(-2,0),(-2,2),(2,-2),
     (0,4),(4,0),(0,-4),(-4,0),(-4,4),(4,-4),
@@ -463,7 +463,7 @@ fn lava_hex(_large: bool) -> Vec<Tile> {
         let (x, y) = tile_center(q, r);
         let index = index as u32;
         // Outer rings go first; the last tile falls after about 80 s.
-        let falls_at = FIRST_FALL + index * 15 - index.saturating_sub(110) * 6;
+        let falls_at = FIRST_FALL + index * 10 - index.saturating_sub(110) * 4;
         Tile { x, y, layer:0, rel:0, falls_at, height: 0.0 }
     }).collect()
 }
@@ -966,8 +966,6 @@ impl Match {
             fighter.last_skill=fighter.input.skill;
             if fighter.input.dash != fighter.last_dash && fighter.dash_cooldown == 0 {
                 fighter.dash_cooldown = dive_cd;
-                // Diving from a jump keeps you airborne a little longer: a longer leap.
-                if dive_cd<105 && fighter.air>0 && fighter.air<AIR_TICKS { fighter.air=(fighter.air+6).min(AIR_TICKS); }
                 fighter.dash_flash = 9;
                 fighter.velocity[0] += fighter.facing[0] * 14.0;
                 fighter.velocity[1] += fighter.facing[1] * 14.0;
@@ -1053,7 +1051,7 @@ impl Match {
                     // A crowded tile heats faster. Once armed its deadline cannot move.
                     if self.mode==0 && tile.falls_at > self.tick+WEAR_FUSE && self.tick>=WEAR_FROM {
                         self.wear[i]+=1;
-                        if self.wear[i]==45-6*tile.layer as u16 {
+                        if self.wear[i]==30-5*tile.layer as u16 {
                             tile.falls_at=self.tick+WEAR_FUSE;
                             self.breaking.push((i,tile.falls_at));
                         }

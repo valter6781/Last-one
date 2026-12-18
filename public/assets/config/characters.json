@@ -60,6 +60,16 @@
       "id": "spider",
       "label": "Тарантул",
       "file": "royale/spider.glb"
+    },
+    {
+      "id": "dragon",
+      "label": "Dragon Kun",
+      "file": "royale/dragon.glb"
+    },
+    {
+      "id": "kid",
+      "label": "Кибер-кид",
+      "file": "royale/kid.glb"
     }
   ]
 }

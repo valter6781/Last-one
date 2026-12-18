@@ -179,12 +179,16 @@ export class Course {
       c.textAlign="center";c.lineJoin="round";c.font="900 96px system-ui,Arial";
       for(const [txt,y,col] of [["LAST",150,"#f4f7fb"],["ONE",262,"#ffc23a"]] as const){c.lineWidth=14;c.strokeStyle="#1a2140";c.strokeText(txt,128,y);c.fillStyle=col;c.fillText(txt,128,y);}
     });
-    const cloth=new T.MeshStandardMaterial({map:flag,side:T.DoubleSide,roughness:.7});
+    // Poles stand on the finish platform; each banner has a readable front and back.
+    const front=new T.MeshStandardMaterial({map:flag,side:T.FrontSide,roughness:.7});
     for(const s of [-1,1]){
-      this.mesh(new T.CylinderGeometry(4,4,190,8),this.mat(0x546a8a),g,s*285,95,40);
-      this.mesh(new T.SphereGeometry(9,12,8),this.mat(RAIL),g,s*285,192,40);
-      this.mesh(new T.CylinderGeometry(14,16,22,10),this.mat(RAIL),g,s*285,11,40);
-      const f=this.mesh(new T.PlaneGeometry(78,118),cloth,g,s*(285+41),128,40);f.rotation.y=s>0?0:Math.PI;f.castShadow=false;
+      const x=s*196;
+      this.mesh(new T.CylinderGeometry(4,4,190,8),this.mat(0x546a8a),g,x,95,40);
+      this.mesh(new T.SphereGeometry(9,12,8),this.mat(RAIL),g,x,192,40);
+      this.mesh(new T.CylinderGeometry(14,16,22,10),this.mat(RAIL),g,x,11,40);
+      const bx=x+s*41;
+      const f=this.mesh(new T.PlaneGeometry(78,118),front,g,bx,128,40.6);f.castShadow=false;
+      const back=this.mesh(new T.PlaneGeometry(78,118),front,g,bx,128,39.4);back.rotation.y=Math.PI;back.castShadow=false;
     }
   }
   private build(layout:Layout,gates:Gate[]){

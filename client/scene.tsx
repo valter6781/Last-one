@@ -50,11 +50,11 @@ function warnColor(left:number,now:number,dim:boolean){
   if(dim) tint.multiply(BELOW);
   return tint;
 }
-const tier = {low:{dpr:1.25,embers:18,shadow:0},medium:{dpr:1.6,embers:36,shadow:1024},high:{dpr:2,embers:70,shadow:2048}};
+const tier = {low:{dpr:1.5,embers:18,shadow:0},medium:{dpr:2,embers:36,shadow:1024},high:{dpr:2.5,embers:70,shadow:2048}};
 let cameraMode:CameraMode="chase";
 let quality:Quality = "medium";
 try {
-  const saved = localStorage.getItem("last-one-quality-v2");
+  const saved = localStorage.getItem("last-one-quality-v3");
   // One camera for everyone: behind the fighter. Other modes are no longer offered.
   if (saved === "low" || saved === "medium" || saved === "high") quality = saved;
 } catch { /* storage can be disabled in a WebView */ }
@@ -137,6 +137,8 @@ class Arena3D {
   private fpsFrames=0;
   private fpsSince=0;
   private slowFrames=0;
+  private fastFrames=0;
+  private autoLowered=false;
 
   constructor(private readonly canvas:HTMLCanvasElement,private readonly art:ArenaAssets) {
     this.renderer=new T.WebGLRenderer({canvas,antialias:quality!=="low",alpha:true,powerPreference:"high-performance"});
@@ -499,11 +501,16 @@ class Arena3D {
       const meter=document.getElementById("render-meter");
       if(meter&&fps>0) meter.textContent=`${fps} FPS · ${this.renderer.info.render.calls} вызовов`;
       // Two slow seconds in a row: step the graphics down automatically.
-      this.slowFrames=fps>0&&fps<40?this.slowFrames+1:0;
-      if(this.slowFrames>=2 && quality!=="low"){
+      // Three slow seconds in a row: step the graphics down for now (not saved, so a hiccup
+      // while loading doesn't make the game blurry for good). Steady 58+ FPS: step back up.
+      this.slowFrames=fps>0&&fps<42?this.slowFrames+1:0;
+      this.fastFrames=fps>=58?this.fastFrames+1:0;
+      if(this.slowFrames>=3 && quality!=="low"){
         quality=quality==="high"?"medium":"low";
-        this.slowFrames=0;
-        try{localStorage.setItem("last-one-quality-v2",quality);}catch{/* optional */}
+        this.slowFrames=0;this.fastFrames=0;this.autoLowered=true;
+        window.dispatchEvent(new CustomEvent("last-one-quality",{detail:quality}));
+      } else if(this.autoLowered && this.fastFrames>=8 && quality==="low"){
+        quality="medium";this.fastFrames=0;this.autoLowered=false;
         window.dispatchEvent(new CustomEvent("last-one-quality",{detail:quality}));
       }
       this.fpsSince=now;
@@ -1024,7 +1031,7 @@ function RenderSettings() {
       const next=event.target.value as Quality;
       quality=next;
       setSelected(next);
-      try { localStorage.setItem("last-one-quality-v2",next); } catch { /* optional preference */ }
+      try { localStorage.setItem("last-one-quality-v3",next); } catch { /* optional preference */ }
     }}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
     <label>Наушники Худи<input type="checkbox" checked={phones} onChange={e=>{
       const show=e.currentTarget.checked;
@@ -1059,7 +1066,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-21";
+    runtime.src="game.js?v=land-23";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

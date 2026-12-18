@@ -169,18 +169,22 @@ function smoothed(now){
   const alpha=Math.max(0,Math.min(1,(t-a.tick)/Math.max(1,b.tick-a.tick)));
   return {a:a.data,b:b.data,alpha};
 }
-const pred = {active:false,x:0,y:0,px:0,py:0,rx:0,ry:0,vx:0,vy:0,air:0,flip:false,origin:0,lift:0,fx:0,fy:-1,at:0,dash:0};
+const pred = {cx:0,cy:0,plift:0,dive:0,active:false,x:0,y:0,px:0,py:0,rx:0,ry:0,vx:0,vy:0,air:0,flip:false,origin:0,lift:0,fx:0,fy:-1,at:0,dash:0};
 function predictionStep(x,y){
   const me = latest?.fighters?.find(f=>f.id===you);
   if(window.__noPred || !me || !me.alive || me.place || me.drop_ticks || latest.over || latest.starts_in>0 || latest.lobby){ pred.active=false; return; }
   if(!pred.active){ Object.assign(pred,{active:true,x:me.x,y:me.y,px:me.x,py:me.y,rx:0,ry:0,vx:0,vy:0,air:0}); }
   // Same movement rules as the server (5.45 on the ground, 6.85 in the air).
   const len=Math.hypot(x,y), dir=len>1?[x/len,y/len]:[x,y];
+  // After a dive on the course you lie on your belly for a moment (same as the server).
+  if(pred.dive>0){pred.dive--; if(latest?.race && pred.air===0){dir[0]*=.3;dir[1]*=.3;}}
   if(Math.hypot(dir[0],dir[1])>.12){const l=Math.hypot(dir[0],dir[1]);pred.fx=dir[0]/l;pred.fy=dir[1]/l;}
   const inAir=pred.air>0||(me.air||0)>0, idle=dir[0]===0&&dir[1]===0;
   const speed=inAir?6.85:5.45, acc=inAir?(idle?.145:.35):(idle?.6:.43);
   pred.rx+=(dir[0]*speed-pred.rx)*acc; pred.ry+=(dir[1]*speed-pred.ry)*acc;
-  pred.px=pred.x; pred.py=pred.y;
+  pred.px=pred.x; pred.py=pred.y; pred.plift=pred.lift;
+  // Fold server corrections in gradually instead of in visible steps.
+  if(pred.cx||pred.cy){ const kx=pred.cx*.3, ky=pred.cy*.3; pred.x+=kx; pred.y+=ky; pred.cx-=kx; pred.cy-=ky; if(Math.abs(pred.cx)+Math.abs(pred.cy)<.05){pred.cx=pred.cy=0;} }
   pred.x+=pred.rx+pred.vx; pred.y+=pred.ry+pred.vy;
   // Rails on the course are solid: don't predict running through them.
   if(course) for(const w of course.walls){
@@ -204,8 +208,8 @@ function predictionCorrect(me,before){
   const ex=tx-pred.x, ey=ty-pred.y, err=Math.hypot(ex,ey);
   // Pushes, hits and falls come from the server; big gaps snap, small ones blend in.
   const hit=(me.hit_flash||0)>0;
-  if(err>70){pred.x=tx;pred.y=ty;pred.px=tx;pred.py=ty;pred.vx=pred.vy=0;}
-  else{const k=hit?.55:.18;pred.x+=ex*k;pred.y+=ey*k;}
+  if(err>70){pred.x=tx;pred.y=ty;pred.px=tx;pred.py=ty;pred.vx=pred.vy=0;pred.cx=pred.cy=0;}
+  else{const k=hit?.7:.35;pred.cx=ex*k;pred.cy=ey*k;}
 }
 setInterval(()=>{ if(socket?.readyState===WebSocket.OPEN) socket.send(JSON.stringify({ping:performance.now()})); },2000);
 function sendInput() {
@@ -351,7 +355,12 @@ function ability(button) {
     else if(pred.active && !pred.flip) { pred.flip=true; pred.air=30; pred.origin=pred.lift||0; }
   }
   if (button === push) { if(pred.active){ pred.vx+=pred.fx*2.5; pred.vy+=pred.fy*2.5; } }
-  if (button === dash) { dashCount++; if(pred.active){ pred.vx+=pred.fx*14; pred.vy+=pred.fy*14; } }
+  if (button === dash) {
+    dashCount++;
+    // Only predict the dive when the server will allow it (no cooldown), so you don't snap back.
+    const me=latest?.fighters?.find(f=>f.id===you);
+    if(pred.active && !(me?.dash_cooldown>0)){ pred.vx+=pred.fx*14; pred.vy+=pred.fy*14; pred.dive=14; }
+  }
   sendInput();
 }
 for (const button of [push,jump,dash,skill]) {
@@ -372,7 +381,17 @@ window.addEventListener("keyup", event => { if(keys.delete(event.code)) sendInpu
 window.addEventListener("blur",resetControls);
 window.addEventListener("pagehide",resetControls);
 document.addEventListener("visibilitychange",()=>{if(document.hidden) resetControls();});
-setInterval(()=>{ sendInput(); if(socket?.readyState===WebSocket.OPEN){ const [x,y]=movement(); predictionStep(x,y);} },1000/30);
+setInterval(()=>{ sendInput(); },1000/30);
+// Your own runner is simulated in fixed 30 Hz steps from the frame loop (timers stutter in WebViews),
+// and drawn smoothly between steps.
+let predClock=0;
+function stepPrediction(now){
+  if(socket?.readyState!==WebSocket.OPEN){predClock=now;return 0;}
+  if(!predClock||now-predClock>250)predClock=now-1000/30;
+  let n=0;
+  while(now-predClock>=1000/30 && n<6){ const [x,y]=movement(); predictionStep(x,y); predClock+=1000/30; n++; }
+  return Math.max(0,Math.min(1,(now-predClock)/(1000/30)));
+}
 
 function inviteUrl(){
   const url = new URL(location.href);
@@ -713,6 +732,7 @@ function draw(now) {
       requestAnimationFrame(draw);
       return;
     }
+    const predAlpha=stepPrediction(now);
     // Everyone else is drawn from the smoothing buffer; countdowns and results use the newest state.
     const live=!latest.starts_in && !latest.over && !latest.lobby;
     const smooth=live?smoothed(now):null;
@@ -721,12 +741,13 @@ function draw(now) {
     const drawTick=smooth?Math.round(smooth.a.tick+(smooth.b.tick-smooth.a.tick)*smooth.alpha):latest.tick;
     // Show your own fighter where the prediction says, keeping its speed so the run animation plays.
     if(pred.active && you!==undefined){
-      const a=Math.max(0,Math.min(1,(now-pred.at)/(1000/30)));
+      const a=predAlpha;
       const dx=pred.x-pred.px, dy=pred.y-pred.py;
       const sx=pred.px+dx*a, sy=pred.py+dy*a;
       const alpha=drawAlpha;
-      const localLift=pred.air>0?pred.lift:0;
-      const fix=(f,ox,oy)=>f.id===you?{...f,x:ox,y:oy,lift:Math.max(f.lift||0,localLift),air:Math.max(f.air||0,pred.air),flip:Boolean(f.flip||(pred.flip&&pred.air>0))}:f;
+      const localLift=pred.air>0||pred.plift>0?(pred.plift||0)+((pred.air>0?pred.lift:0)-(pred.plift||0))*a:0;
+      // Your own jump is drawn from the prediction only (mixing in the late server arc made one jump look like two or three).
+      const fix=(f,ox,oy)=>f.id===you?{...f,x:ox,y:oy,lift:localLift,air:pred.air,flip:Boolean(pred.flip&&pred.air>0)}:f;
       fighters=fighters.map(f=>fix(f,sx-dx*alpha+dx,sy-dy*alpha+dy));
       if(prev) prev={...prev,fighters:prev.fighters.map(f=>fix(f,sx-dx*alpha,sy-dy*alpha))};
     }

@@ -136,9 +136,9 @@ impl Gate{
                 let a=self.angle(tick);
                 let (x,z)=(f.x-self.x,dz);
                 let along=x*a.cos()+z*a.sin();
-                let s=(self.speed*along*1.7).clamp(-22.,22.);
+                let s=(self.speed*along*1.1).clamp(-10.,10.);
                 let t=[-a.sin(),a.cos()];
-                let push=if s.abs()<9.{if s<0.{-9.}else{9.}}else{s};
+                let push=if s.abs()<7.{if s<0.{-7.}else{7.}}else{s};
                 Some([t[0]*push,t[1]*push+4.])
             }
             "slide" if self.hits(f,tick)=>{
@@ -243,7 +243,8 @@ fn build()->Layout{
     b.path(0.,-265.,30.);b.path(-75.,-390.,15.);b.path(-175.,-515.,15.);b.path(-80.,-640.,15.);
     // 3. Platform with a big striped spinner.
     b.trap(-725.,170.,-1065.,260.);
-    b.spinner(0.,-895.,0.045,125.,false);
+    // Sweeps the whole platform: jump it, there is no way round.
+    b.spinner(0.,-895.,0.03,255.,false);
     b.path(0.,-735.,120.);b.path(0.,-1050.,200.);
     b.l.checkpoints.push(-760.);
     // 4. More stones.
@@ -256,9 +257,10 @@ fn build()->Layout{
     b.neck(-1465.,185.,130.);
     b.room(-1650.,800.,350.,130.);
     b.neck(-2450.,150.,130.);
-    b.disc(-160.,-1850.,165.); b.spinner(-160.,-1850.,0.04,150.,false);
-    b.disc(170.,-1880.,165.); b.spinner(170.,-1880.,-0.035,150.,true);
-    b.disc(0.,-2200.,220.); b.spinner(0.,-2200.,0.03,205.,false);
+    // Together the bars cover the full width of the hall at every disc.
+    b.disc(-160.,-1850.,165.); b.spinner(-160.,-1850.,0.04,190.,false);
+    b.disc(170.,-1880.,165.); b.spinner(170.,-1880.,-0.035,180.,true);
+    b.disc(0.,-2200.,230.); b.spinner(0.,-2200.,0.028,345.,false);
     b.path(0.,-1480.,50.);b.path(0.,-1700.,60.);b.path(0.,-2000.,160.);b.path(0.,-2400.,80.);b.path(0.,-2590.,50.);
     b.l.checkpoints.push(-1500.);
     // 6. Puncher room: an orange path through the middle, punchers on both sides, balls rolling around.
@@ -274,8 +276,9 @@ fn build()->Layout{
         let s=if k%2==0{1.}else{-1.};
         b.gate("pin",s*125.,y,84.,150.,1.,if s>0.{std::f32::consts::PI}else{0.},k as f32*21.);
     }
-    for (x,y,a) in [(250.,-2950.,1.),(-240.,-3050.,1.),(290.,-3230.,0.),(-290.,-2840.,0.)]{
-        b.gate("pin",x,y,72.,120.,1.,std::f32::consts::FRAC_PI_2*if a>0.{1.}else{-1.},(x+y).abs()%60.);
+    // Punchers on the side walls sweep the side lanes, so going round the middle is no escape.
+    for (k,y) in [-2800.,-2920.,-3040.,-3160.,-3280.].into_iter().enumerate(){
+        for s in [-1.,1.]{ b.gate("pin",s*360.,y+if s>0.{25.}else{-25.},80.,215.,1.,if s>0.{std::f32::consts::PI}else{0.},(k as f32*17.+if s>0.{40.}else{0.})%80.); }
     }
     for (k,y) in [-2850.,-2990.,-3120.,-3260.].into_iter().enumerate(){
         let s=if k%2==0{1.}else{-1.};
@@ -321,7 +324,7 @@ fn inside(p:&Piece,x:f32,y:f32,m:f32)->bool{
         (ex*(y-a[1])-ey*(x-a[0]))/len<=m
     })
 }
-pub fn ground(x:f32,y:f32)->bool{ layout().pieces.iter().any(|p|inside(p,x,y,6.)) }
+pub fn ground(x:f32,y:f32)->bool{ layout().pieces.iter().any(|p|inside(p,x,y,12.)) }
 fn path_at(y:f32)->[f32;3]{
     let p=&layout().path;
     if y>=p[0][1]{return p[0];}
@@ -346,6 +349,8 @@ fn restore(f:&mut Fighter) {
     f.x=p[0]+((f.slot%5) as f32-2.)*(p[2]*0.4).min(30.);
     f.y=y+((f.slot/5) as f32)*-14.;
     f.velocity=[0.;2];f.run=[0.;2];f.hit_flash=14;f.grace=3;
+    // Two seconds of protection after a respawn, so a trap can't throw you straight back.
+    f.shield=60;
 }
 /// Rails and walls are solid; standing punchers too.
 fn collide(f:&mut Fighter,gates:&[Gate]){
@@ -353,10 +358,10 @@ fn collide(f:&mut Fighter,gates:&[Gate]){
     for w in &layout().walls{
         let (hx,hy)=(w.w/2.+R,w.d/2.+R);
         let (dx,dy)=(f.x-w.x,f.y-w.y);
-        if dx.abs()<hx && dy.abs()<hy && f.lift<w.h{
+        if dx.abs()<hx && dy.abs()<hy{
             let (px,py)=(hx-dx.abs(),hy-dy.abs());
-            if px<py { f.x+=px*dx.signum(); f.velocity[0]*=-0.3; }
-            else { f.y+=py*dy.signum(); f.velocity[1]*=-0.3; }
+            if px<py { f.x+=px*dx.signum(); f.velocity[0]=0.; f.run[0]=0.; }
+            else { f.y+=py*dy.signum(); f.velocity[1]=0.; f.run[1]=0.; }
         }
     }
     for g in gates.iter().filter(|g|g.kind=="pin"){
@@ -409,14 +414,19 @@ pub fn steer(f:&Fighter, tick:u32, gates:&[Gate])->([f32;2],bool,bool){
     }
     // Jump across gaps: the floor ends just ahead and there is somewhere to land.
     let land=path_at(f.y-105.);
-    if ground(f.x,f.y) && !ground(f.x,f.y-30.) {
-        // A gap ahead: head for the next stone (no lane offset), then jump.
-        target=land[0];
-        let side=(land[0]-f.x).signum();
-        if (f.x-land[0]).abs()>90. && ground(f.x+side*24.,f.y) { wait=true; }
-        else if !ground(f.x,f.y-22.) || (f.x-land[0]).abs()>40. { jump=true; wait=false; }
-    }
     let mut direction=unit((target-f.x)*0.03,if wait{0.}else{-1.});
+    // Look where you are actually heading (also sideways): if the floor ends there, line up and jump.
+    let ahead=[f.x+direction[0]*30.,f.y+direction[1]*30.];
+    if f.air==0 && ground(f.x,f.y) && !ground(ahead[0],ahead[1]) {
+        let landing=ground(f.x+direction[0]*105.,f.y+direction[1]*105.) || ground(land[0],f.y-105.);
+        if landing { jump=true; wait=false; }
+        else {
+            // Nothing to land on that way: head straight for the next stone instead.
+            target=land[0];
+            direction=unit((target-f.x)*0.03,-1.);
+            if !ground(f.x+direction[0]*30.,f.y+direction[1]*30.) { jump=true; }
+        }
+    }
     for v in &mut direction {*v*=if wait{0.5}else{0.61+0.042*(f.slot%6) as f32};}
     (direction,false,jump && f.air==0)
 }
@@ -445,7 +455,8 @@ impl Match{
             collide(f,&self.gates);
             if f.air==0 {
                 if ground(f.x,f.y){
-                    f.grace=3;
+                    // A few ticks of "coyote time" after the edge, so a late jump still counts.
+                    f.grace=if f.bot{3}else{6};
                     for (i,&c) in l.checkpoints.iter().enumerate(){ if f.y<=c {f.checkpoint=f.checkpoint.max(i as i32);} }
                 }else if f.grace>0{f.grace-=1;}else{restore(f);}
             }
@@ -482,7 +493,7 @@ mod tests {
         assert!(g.fighters[0].x<=335.,"rail holds you in: {}",g.fighters[0].x);
         assert_eq!(g.fighters[0].checkpoint,2);
         let f=&mut g.fighters[0];f.x=0.;f.y=-1440.;f.input.x=0.;f.hit_flash=0;f.air=0;
-        for _ in 0..5{g.step();}
+        for _ in 0..9{g.step();}
         assert!((g.fighters[0].y-(-1500.)).abs()<20.,"back at the hall: {}",g.fighters[0].y);
     }
     #[test]
@@ -506,6 +517,39 @@ mod tests {
                 if let Some(v)=g.shove(&f,tick){ assert!(v[0].abs()+v[1].abs()>9.,"{kind} pushes hard");thrown=true;break 'search; }
             }}}
             assert!(thrown,"{kind} can hit you");
+        }
+    }
+    #[test]
+    fn no_lane_dodges_the_traps(){
+        // Walk straight through each zone without jumping, in every lane: something must catch you.
+        let all=gates();
+        for (name,top,bottom,half) in [("spinner platform",-740.,-1050.,150.),("disc hall",-1660.,-2440.,320.),
+            ("puncher room",-2710.,-3390.,340.),("hammer bridge",-3570.,-4250.,140.),("bumper lane",-4330.,-4810.,240.)]{
+            let mut x=-half;
+            while x<=half {
+                let mut caught=0;
+                for start in (0..240).step_by(12) {
+                    let mut f=Fighter::new(9,false,0,false);f.x=x;f.y=top;f.lift=0.;
+                    let mut tick=start;
+                    while f.y>bottom { if all.iter().any(|g|g.shove(&f,tick).is_some()){caught+=1;break;} f.y-=5.;tick+=1; }
+                }
+                assert!(caught>0,"{name}: lane x={x} is never hit");
+                x+=20.;
+            }
+        }
+    }
+    #[test]
+    fn respawn_is_not_a_trap(){
+        // Walk forward from the spinner platform's checkpoint without jumping: you may be knocked
+        // about, but you must not keep getting thrown back to the checkpoint.
+        for start in [0u32,20,40,60] {
+            let mut g=Match::race(4);g.starts_in=0;g.tick=start;
+            let f=human(&mut g);f.checkpoint=1;f.y=-200.;f.x=0.;f.grace=0;f.air=0;
+            for _ in 0..12{g.step();}
+            assert!((g.fighters[0].y-(-760.)).abs()<30.,"respawned at the checkpoint: {}",g.fighters[0].y);
+            let mut back=0;
+            for _ in 0..240 { g.fighters[0].input.y=-1.; let before=g.fighters[0].y; g.step(); if g.fighters[0].y-before>150.{back+=1;} }
+            assert!(back<=1,"thrown back {back} times (start {start})");
         }
     }
     #[test]

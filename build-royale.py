@@ -10,6 +10,11 @@ hero = sys.argv[1]
 name = hero
 spider = hero=='spider'
 if spider: hero='ninja'
+# "dragon" (Dragon Kun) builds on the dino body, "kid" on the pirate body without the hat.
+dragon = hero=='dragon'
+kid = hero=='kid'
+if dragon: hero='dino'
+if kid: hero='pirate'
 binary = bytearray()
 g = dict(asset=dict(version="2.0", generator="LAST ONE Arena Royale"), scene=0,
          scenes=[dict(nodes=[0])], nodes=[dict(name=name, children=[])],
@@ -178,6 +183,10 @@ palette={
  'knight':('292553',gold,'231b3d','261c38','514682m'),
  'cat':('ff71b5','fff6fb','f0479d',white,'9c6fef')
 }
+if dragon:
+    palette['dino']=('e8442c','f5a25a','1d1b22','1b1a20','ff8a1e')
+if kid:
+    palette['pirate']=('262c58','2fc6e6','1b1a22','1b1a24','e2b63a')
 if spider:
     palette['ninja']=('1c1e24','3b3f4b','23252c','15161b','a8ff3a')
     cyan='a8ff3al'
@@ -274,7 +283,7 @@ if hero in ['hoodie','ninja','panda','cat','dino','bunny']:
         patch(head,[(x,y) for x,y,z in hood(.226,.182,.217,.08,taper)],.215,'080415',.008)
     if hero not in ['hoodie','ninja']:
         # The cheeks sit inside a recessed opening with a coloured inner welt.
-        oval(head,(0,.077,.188),(.216,.168,.066),'ede9ff' if hero=='panda' else 'ffae79',.81)
+        oval(head,(0,.077,.188),(.216,.168,.066),'ede9ff' if hero=='panda' else 'f59a5e' if dragon else 'ffae79',.81)
         line(head,hood(.216,.175,.218,.08,taper),.009,'292039' if hero=='panda' else 'a24b56' if hero=='cat' else '984d42',True)
 if hero=='hoodie':
     for side in sides:
@@ -313,7 +322,35 @@ elif hero in ['panda','cat','dino','pirate','bunny']:
         oval(head,(0,.289,.205),(.027,.016,.014),white)
         oval(spine,(0,.118,.12),(.105,.079,.029),edge)
         oval(spine,(0,.078,-.152),(.062,.064,.055),white)
-    if hero=='pirate':
+    if kid:
+        hair='4a2a1c'
+        oval(head,(0,.087,.0),(.272,.25,.228),hair)
+        oval(head,(0,.054,.098),(.235,.194,.147),skin)
+        oval(head,(0,.059,.128),(.213,.161,.128),skin,.84)
+        # Spiky fringe and crown of hair, with one blue streak.
+        for x,y,z,sx,sy,t in [(-.15,.21,.17,.07,.11,.5),(-.06,.24,.2,.07,.1,.2),(.04,.245,.2,.07,.1,-.15),(.13,.22,.18,.07,.1,-.45),
+                              (-.2,.15,.12,.05,.1,.7),(.2,.15,.12,.05,.1,-.7),(0,.3,.05,.2,.09,0),(-.12,.31,-.05,.1,.09,.4),(.12,.31,-.05,.1,.09,-.4),(0,.26,-.17,.18,.11,0)]:
+            oval(head,(x,y,z),(sx,sy,.08),hair,.8,t)
+        oval(head,(-.12,.215,.215),(.035,.075,.03),'2f8dff',.8,.4)
+        # Goggles pushed up on the forehead.
+        line(head,[(-.26,.29,-.05),(-.25,.3,.1),(-.18,.31,.21),(0,.32,.25),(.18,.31,.21),(.25,.3,.1),(.26,.29,-.05)],.013,'1c2233')
+        for side in sides:
+            oval(head,(side*.08,.315,.245),(.075,.052,.034),'2b3346m',.7)
+            oval(head,(side*.08,.315,.265),(.062,.04,.022),'7ff2ffg',.7)
+        for side in sides:
+            oval(head,(side*.212,.083,.15),(.024,.04,.024),skin)
+            line(spine,[(side*.13,.262,.07),(side*.07,.235,.13),(side*.02,.16,.15)],.012,edge)
+            oval(arms[0 if side<0 else 1],(side*.03,-.049,.011),(.095,.045,.093),edge,.71,side*.41)
+            oval(spine,(side*.06,.17,.142),(.028,.06,.012),edge,.8)
+        # Black tee under the open jacket, gold zip, belt and a cross-body bag.
+        patch(spine,[(-.06,.255),(.06,.255),(.045,.06),(-.045,.06)],.147,'111118')
+        line(spine,[(.055,.25,.15),(.058,.06,.152)],.004,'e2b63a')
+        oval(spine,(0,.072,0),(.193,.022,.149),'111118',.66)
+        oval(spine,(0,.072,.15),(.03,.022,.012),'b8c0d0m',.45)
+        line(spine,[(-.14,.25,.06),(-.05,.15,-.16),(.12,.06,-.14)],.008,'111118')
+        oval(spine,(.12,.07,-.15),(.07,.05,.04),'15151c',.7)
+        oval(spine,(.12,.07,-.19),(.04,.012,.008),'2fc6e6l')
+    if hero=='pirate' and not kid:
         oval(head,(0,.077,.01),(.27,.239,.224),'472032')
         oval(head,(0,.054,.098),(.235,.194,.147),skin)
         oval(head,(0,.193,.025),(.282,.065,.237),'e82f33',.64)
@@ -375,14 +412,14 @@ elif hero in ['panda','cat','dino','pirate','bunny']:
             oval(head,(side*.083,.14,.262),(.057,.013,.008),black,.7,side*.39)
         else:
             oval(head,(side*.09,.145,.25),(.026,.006,.006),'793c3c',.93,-side*.11)
-        if hero=='pirate':
+        if hero=='pirate' and not kid:
             oval(spine,(side*.087,.166,.125),(.012,.012,.009),gold)
             line(spine,[(side*.132,.25,.09),(side*.085,.181,.134),(side*.071,.071,.14)],.007,gold)
         if hero=='bunny' or hero=='cat':
             ring(arms[0 if side<0 else 1],side*.074,-.155,.073,.017,.016,.005,pink)
     if hero=='panda':
         oval(spine,(0,.168,.15),(.014,.026,.007),steel,.59)
-    if hero=='dino':
+    if hero=='dino' and not dragon:
         for y in [.094,.145,.193]:
             line(spine,[(-.083,y,.148),(0,y-.012,.155),(.083,y,.148)],.004,'ef9c28')
     if hero=='cat':
@@ -408,14 +445,14 @@ elif hero in ['panda','cat','dino','pirate','bunny']:
             oval(head,(side*.152,.277,.17),(.027,.011,.009),'ff9fa8')
             line(spine,[(side*.14,.227,.098),(side*.104,.173,.12),(side*.127,.083,.113)],.007,white)
     if hero=='dino':
-        oval(head,(0,.291,.173),(.185,.052,.067),'6ddb36',.71)
+        oval(head,(0,.291,.173),(.185,.052,.067),'ff8a1e' if dragon else '6ddb36',.71)
         for side,arm,leg in zip(sides,arms,legs):
             oval(head,(side*.168,.212,.182),(.036,.019,.014),'ffad5e')
             oval(head,(side*.14,.365,.151),(.012,.015,.008),white)
             for j in range(2):
                 oval(arm,(side*(.029+j*.037),-.075-j*.021,.082),(.013,.012,.006),'b0ef55')
             line(spine,[(side*.124,.238,.108),(side*.092,.205,.143),(side*.08,.188,.153)],.009,'1b773a')
-        oval(spine,(0,.15,.111),(.123,.122,.041),'ffde55')
+        oval(spine,(0,.15,.111),(.123,.122,.041),'1b1a20' if dragon else 'ffde55')
         for y,z in [(.406,0),(.348,-.144),(.234,-.23),(.096,-.249)]:
             oval(head,(0,y,z),(.046,.099,.068),accent,.71)
         oval(spine,(0,.098,-.168),(.077,.061,.124),coat)
@@ -703,6 +740,8 @@ elif hero=='knight':
         for x,z in [(.22,-.213),(.106,-.259)]:
             oval(head,(x*side,.148,z),(.012,.012,.012),gold)
     line(head,[(0,.41,0),(0,.37,-.15),(0,.284,-.229),(0,.151,-.264),(0,-.029,-.232)],.014,gold)
+elif hero=='pirate' and kid:
+    pass
 elif hero=='pirate':
     # Close the back of the raised hat brim, including the swept side panels.
     badge(head,brim,.231,'241b31','965028m',.006)
@@ -785,7 +824,7 @@ elif hero=='astronaut':
         oval(legs[(s+1)//2],(s*.035,-.189,.083),(.051,.011,.01),cyan,.51)
     for k in range(4):
         oval(spine,(-.039+k*.026,.063,.161),(.008,.009,.004),blue if k<3 else cyan,.6)
-elif hero=='pirate':
+elif hero=='pirate' and not kid:
     for s in sides:
         for j in range(3):
             oval(spine,(s*.082,.107+j*.043,.14),(.011,.011,.009),gold)
@@ -796,9 +835,54 @@ elif hero=='cat':
         star(spine,s*.094,.112,.135,.023,white)
 elif hero=='dino':
     for s in sides:
-        oval(head,(s*.306,.093,.03),(.061,.102,.089),'fc5631',.84)
-        oval(head,(s*.357,.093,.03),(.02,.077,.064),gold)
-        oval(head,(s*.37,.093,.03),(.018,.053,.047),'e83e14')
+        # Headphones (Dragon Kun) or the dino's ear frills.
+        oval(head,(s*.306,.093,.03),(.061,.102,.089),'202026' if dragon else 'fc5631',.84)
+        oval(head,(s*.357,.093,.03),(.02,.077,.064),'ff8a1el' if dragon else gold)
+        oval(head,(s*.37,.093,.03),(.018,.053,.047),'2a2a30' if dragon else 'e83e14')
+
+def crown(cy):
+    # A floating crown above the head (both new heroes have one on their sheets).
+    glow='ffc83al'
+    pts=[(np.cos(a)*.11,cy,np.sin(a)*.11) for a in np.linspace(0,2*np.pi,24,endpoint=False)]
+    line(head,pts,.016,'ffb51am',True)
+    for k in range(5):
+        a=k*2*np.pi/5+np.pi/2
+        x,z=np.cos(a)*.11,np.sin(a)*.11
+        oval(head,(x,cy+.055,z),(.026,.06,.026),'ffb51am',.6)
+        oval(head,(x,cy+.12,z),(.018,.018,.018),glow)
+    oval(head,(0,cy,.112),(.022,.026,.012),'ff5a2al' if dragon else '2fe6ffl')
+if dragon:
+    # Gold horns, goggles on the brow, wings, a flaming tail tip and a black vest with orange trim.
+    for side in sides:
+        loft(head,[(.42,.05,.05,side*.15,.02),(.5,.032,.032,side*.2,0.),(.58,.006,.006,side*.25,-.03)],'d8a24a')
+        oval(head,(side*.15,.42,.02),(.05,.03,.05),'d8a24a',.7)
+        oval(head,(side*.15,.40,.14),(.055,.042,.03),'2b2b33m',.7)
+        oval(head,(side*.15,.40,.16),(.045,.032,.02),'ff9a3ag',.7)
+        oval(head,(side*.13,.44,.0),(.012,.03,.012),'ff8a1e',.7)
+        # Wing: bony arm and an orange membrane behind the shoulders.
+        wing=[(side*.05,.25),(side*.22,.4),(side*.44,.42),(side*.4,.27),(side*.33,.17),(side*.2,.12),(side*.07,.14)]
+        patch(spine,wing,-.19,'ff7a3c',.008)
+        line(spine,[(side*.05,.25,-.18),(side*.22,.4,-.2),(side*.44,.42,-.2)],.014,'c8361f')
+        for q in [(.4,.27),(.33,.17),(.2,.12)]:
+            line(spine,[(side*.22,.4,-.2),(side*q[0],q[1],-.2)],.007,'c8361f')
+        line(spine,[(side*.07,.25,.135),(side*.09,.06,.14)],.007,'ff8a1e')
+        oval(spine,(side*.11,.16,.12),(.05,.1,.04),'1b1a20',.8)
+        oval(spine,(side*.12,.11,.135),(.025,.008,.006),'ff8a1el')
+    # Flame emblem on the chest.
+    patch(spine,[(0,.215),(.03,.16),(.05,.13),(.03,.09),(-.03,.09),(-.05,.13),(-.03,.16)],.155,'ff7a1al')
+    patch(spine,[(0,.17),(.018,.13),(.012,.1),(-.012,.1),(-.018,.13)],.158,'ffd040l')
+    oval(spine,(0,.072,0),(.19,.022,.148),'1b1a20',.66)
+    oval(spine,(0,.072,.15),(.03,.02,.012),'ff8a1e',.45)
+    for k,(dy,r) in enumerate([(0,.05),(.04,.035),(.075,.02)]):
+        oval(spine,(.125,.105+dy,-.385),(r,r*1.3,r),['ff5a1al','ff9a2al','ffe060l'][k])
+    crown(.62)
+if kid:
+    # Headphones resting around the neck.
+    for side in sides:
+        oval(spine,(side*.13,.265,.06),(.04,.05,.045),'1c2240',.8)
+        oval(spine,(side*.16,.265,.06),(.012,.035,.03),'2fe6ffl')
+    line(spine,[(-.13,.29,.06),(-.08,.32,-.06),(0,.33,-.1),(.08,.32,-.06),(.13,.29,.06)],.012,'1c2240')
+    crown(.5)
 
 def bake():
     # Vertex ambient occlusion in rest pose. Sample a depth atlas from a
