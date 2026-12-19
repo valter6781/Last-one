@@ -434,3 +434,9 @@ html.tg-bar body.telegram:not(.in-match) header .profile #nickname{min-width:0;t
 #mode-pick .skin-heading h2{margin:0;font-size:20px}
 #mode-pick .skin-heading button{min-width:40px;min-height:40px;border-radius:12px;border:1px solid #ffffff38;background:#241858;color:#fff;font-size:20px}
 html.tg-bar #mode-pick[open]{margin-top:calc(var(--tg-top) + 4px);max-height:calc(100dvh - var(--tg-top) - 10px)}
+#skin-note{margin:0 0 8px;padding:8px 12px;border-radius:12px;background:#1d6b45;color:#fff;font-weight:800;font-size:13px}
+#skin-note.bad{background:#6a2b1c}
+#jump::before{background-image:none!important;content:"⤴";display:grid;place-items:center;font-size:26px;font-weight:900;color:#fff}
+#mode-pick [data-mode]{padding:6px 6px}#mode-pick [data-mode] i{font-size:22px}
+#mode-pick [data-track],#mode-pick [data-size]{min-height:36px}
+#mode-go{min-height:42px;margin-top:8px}

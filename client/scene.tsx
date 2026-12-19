@@ -601,6 +601,7 @@ class Arena3D {
     for(const [id,div] of this.names) if(!seen.has(id)){div.remove();this.names.delete(id);}
   }
   private previewing=false;
+  private lastShield=0;
 
   private updateCamera(frame:Frame){
     if(this.watchingFall && !this.previewing){
@@ -646,6 +647,10 @@ class Arena3D {
         const heading=before && frame.tick>0?this.actors.get(player.id)?.angle:undefined;
         this.chase.start(x,z,frame.race?Math.PI:heading);
       }
+      // Back at a checkpoint after the lava: turn to face down the course again.
+      const shieldNow=player.shield??0;
+      if(frame.race && shieldNow>=55 && this.lastShield<55) this.chase.face(Math.PI);
+      this.lastShield=shieldNow;
       const eye=this.chase.update(dt,x,z,floor,height,this.camera.aspect,start,Boolean(frame.race));
       if(!frame.race){
         // Keep the camera inside the crater: slide it towards the fighter rather than into the rock.
@@ -1123,7 +1128,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-63";
+    runtime.src="game.js?v=land-64";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

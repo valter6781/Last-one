@@ -3,7 +3,7 @@ import {mergeGeometries} from "three/examples/jsm/utils/BufferGeometryUtils.js";
 export type Gate={kind:"bar"|"slide"|"spin"|"hammer"|"punch"|"bumper"|"wall"|"pin"|"ball"|"belt"|"blink",x?:number,z:number,speed:number,span:number,height:number,phase?:number,accel?:number};
 export type Piece={kind:"poly"|"disc",pts:[number,number][],x:number,y:number,r:number,color:string,top:number};
 export type Block={x:number,y:number,w:number,d:number,h:number};
-export type Layout={pieces:Piece[],walls:Block[],finish:number,arch:number};
+export type Layout={pieces:Piece[],walls:Block[],finish:number,arch:number,pads?:[number,number,number][]};
 
 // Same formulas as the server (src/course.rs), so traps are where the server thinks they are.
 const PIVOT=232, BUMPER_X=[-150,0,150];
@@ -53,7 +53,10 @@ function stoneFloor(theme:number){
         vec2 g=dot(a,a)<dot(b,b)?a:b;
         vec2 cell=q-g;
         float r=max(abs(g.x),dot(abs(g),vec2(.5,.8660254)))*2.;
-        float seed=fract(sin(dot(floor(cell*7.27),vec2(27.3,67.7)))*4117.13);
+        // Exact whole-number id of the hex (cell centres sit on a 0.5 x 0.866 lattice). Using floor() of a
+        // scaled float flipped between neighbours inside one hex and painted it with stripes/noise.
+        vec2 hexId=vec2(floor(cell.x*2.+.5),floor(cell.y/.8660254+.5));
+        float seed=fract(sin(dot(hexId,vec2(12.9898,78.233)))*43758.5453);
         float wave=.5+.5*sin(cell.x*.95+cell.y*1.24+seed*1.8);
         vec3 glaze;
         if(theme<.5){
@@ -123,8 +126,16 @@ export class Course {
     const depth=paint?2:26;
     const geo=new T.ExtrudeGeometry(shape,{depth,bevelEnabled:!paint,bevelSize:5,bevelThickness:4,bevelSegments:2});
     geo.rotateX(-Math.PI/2);
-    const m=this.mesh(geo,this.stone(p.color),this.root,0,paint?p.top+2.6:-depth,0);
-    if(paint)m.castShadow=false;
+    // Painted pads lie on the floor; overlapping pads of two colours used to flicker into a speckled
+    // pattern (z-fighting). Each pad gets its own tiny height and a depth offset.
+    this.paintCount=(this.paintCount+1)%12;
+    // Overlapping floor slabs at the same height flickered into stripes (z-fighting): give each one
+    // its own hair of height so the GPU always knows which is on top.
+    this.slabCount=(this.slabCount+1)%40;
+    const m=this.mesh(geo,this.stone(p.color),this.root,0,paint?p.top+4.6+this.paintCount*.15:-depth+this.slabCount*.02,0);
+    // Thin painted pads sit just above the slab that casts the shadow; receiving shadows there gave
+    // "shadow acne" (the striped/pixel tiles). They glow a little instead.
+    if(paint){m.castShadow=false;m.receiveShadow=false;m.renderOrder=1+this.paintCount;}
   }
   // Hurdle: a low candy-striped bar on two posts, right across the lane. Jump it.
   private hurdle(w:Block){
@@ -175,11 +186,13 @@ export class Course {
     this.mesh(new T.CylinderGeometry(12,12,2,20),this.mat(0x5b6274),group,0,24.5,0);
     this.mesh(new T.CylinderGeometry(9.5,9.5,2.4,20),this.mat(LIGHT,{emissive:0x1d4a5a}),group,0,25,0);
     const arm=new T.Group();group.add(arm);
-    const stripe=this.stripes.clone();stripe.wrapS=T.RepeatWrapping;stripe.repeat.set(Math.max(1,g.span/40),1);stripe.needsUpdate=true;
-    const striped=new T.MeshStandardMaterial({map:stripe,roughness:.45});
+    // Solid purple bar with gold bands (a fine stripe texture shimmered into pixels on phones).
+    const striped=this.mat(0x8b4dff,{emissive:0x2a0a66,emissiveIntensity:.6,roughness:.4});
+    const band=this.mat(0xffcf4a,{emissive:0x553300});
     for(const s of [-1,1]){
       const len=g.span-22;
       const bar=this.mesh(new T.CylinderGeometry(8,8,len,16,1),striped,arm,s*(20+len/2),16,0);bar.rotation.z=Math.PI/2;
+      for(let d=30;d<len-6;d+=45){const b=this.mesh(new T.CylinderGeometry(8.6,8.6,7,16),band,arm,s*(20+d),16,0);b.rotation.z=Math.PI/2;}
       this.mesh(new T.SphereGeometry(8,12,8),this.mat(PINK),arm,s*(20+len),16,0);
       const neck=this.mesh(new T.CylinderGeometry(5,5,8,10),this.mat(PINK),arm,s*17,16,0);neck.rotation.z=Math.PI/2;
     }
@@ -339,8 +352,28 @@ export class Course {
       else if(g.kind==="slide")this.slider(g);
     }
     this.arch(layout.arch);
+    for(const p of layout.pads??[]) this.pad(p);
+  }
+  // Checkpoint pad: step on it to save. A glowing green plate across the track with flags at the sides.
+  private padTex=canvasTexture(512,96,c=>{
+    const g=c.createLinearGradient(0,0,0,96);g.addColorStop(0,"#1fd47a");g.addColorStop(1,"#0a8a54");
+    c.fillStyle=g;c.fillRect(0,0,512,96);
+    c.fillStyle="#ffffff22";for(let x=0;x<512;x+=32){c.fillRect(x,0,16,96);}
+    c.fillStyle="#fff";c.font="900 44px system-ui,Arial";c.textAlign="center";c.textBaseline="middle";c.fillText("✔ СОХРАНЕНИЕ",256,50);
+  });
+  private pad([x,y,half]:[number,number,number]){
+    const w=Math.max(80,half*2-10), d=84;
+    const plate=this.mesh(new T.BoxGeometry(w,2,d),[this.mat(0x0a8a54),this.mat(0x0a8a54),new T.MeshStandardMaterial({map:this.padTex,emissive:0x0d5a36,emissiveIntensity:.6,roughness:.5}),this.mat(0x0a8a54),this.mat(0x0a8a54),this.mat(0x0a8a54)] as unknown as T.Material,this.root,x,6.2,y);
+    plate.receiveShadow=false;plate.castShadow=false;
+    for(const s of [-1,1]){
+      this.mesh(new T.CylinderGeometry(3,3,70,8),this.mat(0xffffff),this.root,x+s*(w/2+6),35,y);
+      const flag=this.mesh(new T.BoxGeometry(2,20,30),this.mat(0x1fd47a,{emissive:0x0d5a36}),this.root,x+s*(w/2+6),60,y-15);
+      flag.castShadow=false;
+    }
   }
   private probe=new T.Vector3();
+  private paintCount=0;
+  private slabCount=0;
   update(gates:Gate[],layout:Layout|null|undefined,tick:number,camera?:T.Camera){
     if(!layout)return;
     if(this.built!==layout)this.build(layout,gates);

@@ -95,10 +95,17 @@ export class ChaseCamera {
       this.targetYaw-=dx;
       if(this.inputAngle!==undefined)this.course=this.targetYaw;
     }
-    this.targetPitch=clamp(this.targetPitch+dy,.46,1.24);
+    // Only left/right: the height, tilt and distance of the camera are fixed, so a kid can never
+    // end up looking at the sky, the floor or a wall.
+    void dy;
   }
-  zoom(factor:number){
-    this.targetDistance=clamp(this.targetDistance*factor,184,470);
+  zoom(_factor:number){ /* fixed distance */ }
+  /** Turn smoothly to face a heading (e.g. down the course after a respawn). */
+  face(heading:number){
+    this.targetYaw=this.yaw+shortest(heading-this.yaw);
+    this.autoTurn=true;
+    this.sinceManual=10;
+    if(this.inputAngle!==undefined) this.course=this.targetYaw;
   }
 
   bind(canvas:HTMLCanvasElement){
@@ -129,8 +136,8 @@ export class ChaseCamera {
         {
           const [dx,dy]=(window as any).lastOneLocal?.(t.clientX-p.x,t.clientY-p.y)??[t.clientX-p.x,t.clientY-p.y];
           const width=clamp(canvas.clientWidth,360,940)/this.touchSpeed;
-          // Swipe turns the camera briskly: about 1.4 turns of the view per screen width.
-          this.turn(dx*Math.PI*2.8/width,dy*2.2*this.touchSpeed/Math.max(canvas.clientHeight,330));
+          // A swipe across the whole screen turns the view about one full turn.
+          this.turn(dx*Math.PI*2/width,0);
         }
         p.x=t.clientX;p.y=t.clientY;
       }
@@ -149,17 +156,13 @@ export class ChaseCamera {
       const p=this.fingers.get(e.pointerId);
       if(!p || !valid())return;
       const other=Array.from(this.fingers.values()).find(q=>p!==q);
-      if(other){
-        const before=Math.hypot(p.x-other.x,p.y-other.y);
-        const after=Math.hypot(e.clientX-other.x,e.clientY-other.y);
-        if(Math.min(before,after)>8) this.zoom(before/after);
-      }else{
+      if(other){ /* no pinch zoom */ }else{
         const gain=e.pointerType==="touch"?this.touchSpeed:1;
         const width=clamp(canvas.clientWidth,360,940)/gain;
         const [dx,dy]=(window as any).lastOneLocal?.(e.clientX-p.x,e.clientY-p.y)??[e.clientX-p.x,e.clientY-p.y];
         // Fingers turn it faster than a mouse.
         const t=e.pointerType==="touch"?1.8:1;
-        this.turn(dx*Math.PI*1.55*t/width,dy*1.5*t*gain/Math.max(canvas.clientHeight,330));
+        this.turn(dx*Math.PI*1.55*t/width,0);
       }
       p.x=e.clientX;p.y=e.clientY;
     },{signal});
@@ -168,7 +171,7 @@ export class ChaseCamera {
     canvas.addEventListener("wheel",e=>{
       if(!valid()||e.ctrlKey)return;
       e.preventDefault();
-      this.zoom(Math.exp(clamp(e.deltaY*(e.deltaMode?16:1),-180,180)*.0013));
+      // wheel: no zoom
     },{signal,passive:false});
     canvas.addEventListener("dblclick",()=>{if(valid())this.reset();},{signal});
     window.addEventListener("keydown",e=>{
@@ -191,7 +194,15 @@ export class ChaseCamera {
     // Gentle follow: while you keep running roughly away from the camera, it slowly settles
     // behind you. It never swings when you run sideways or towards it, and waits after a swipe.
     // Gentle follow, paused for a moment after you turn the camera yourself.
-    if(this.stickInput && this.moving && this.sinceManual>1.6 && !this.autoTurn && this.follow>0){
+    if(race){
+      // On the course the camera settles back behind you, looking down the track (like Stumble Guys),
+      // a second after you last turned it yourself.
+      if(this.sinceManual>1.2 && !this.autoTurn){
+        const err=shortest(Math.PI-this.targetYaw);
+        this.targetYaw+=Math.sign(err)*Math.min(Math.abs(err),1.6*dt);
+        if(this.inputAngle!==undefined && this.stickInput) this.course+=Math.sign(err)*Math.min(Math.abs(err),1.6*dt);
+      }
+    }else if(this.stickInput && this.moving && this.sinceManual>1.6 && !this.autoTurn && this.follow>0){
       this.targetYaw-=this.side*this.follow*dt;
     }
     if(!this.moving) this.side=0;

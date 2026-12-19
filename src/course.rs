@@ -4,6 +4,8 @@ use std::cell::Cell;
 
 // The obstacle course: bright platforms over the lava, built from modules (see `build`).
 pub const RACE_TICKS:u32=9000;
+/// Half the depth of a checkpoint pad along the track.
+pub const PAD_HALF:f32=42.;
 pub fn finish()->f32{ layout().finish }
 
 #[derive(serde::Serialize)]
@@ -150,9 +152,9 @@ impl Gate{
                 // A real shove: the bar sends you flying along its sweep.
                 // Strong enough to clear you off the bar, never so strong it throws you back a whole
                 // section: ~7-9 m of slide, and at most a small part of it straight back down the track.
-                let s=(self.speed*along*1.4).clamp(-12.,12.);
+                let s=(self.speed*along*1.7).clamp(-16.,16.);
                 let t=[-a.sin(),a.cos()];
-                let push=if s.abs()<9.{if s<0.{-9.}else{9.}}else{s};
+                let push=if s.abs()<13.{if s<0.{-13.}else{13.}}else{s};
                 let (mut vx,vz)=(t[0]*push,t[1]*push+2.);
                 // Thrown straight back down the track? Send most of it sideways instead.
                 if vz>6. { let m=vx.hypot(vz); let side=if vx.abs()>0.5{vx.signum()}else if x.abs()>0.5{x.signum()}else{1.}; vx=side*(m*m-36.).sqrt(); }
@@ -162,7 +164,7 @@ impl Gate{
                 // Shoved sideways with the wall and back down the track.
                 let v=SLIDE_REACH*self.speed*(self.angle(tick)).cos();
                 let side=if v.abs()>0.3{v.signum()}else{(f.x-self.slide_x(tick)).signum()};
-                Some([side*(7.+v.abs()*1.5).min(10.),8.])
+                Some([side*(10.+v.abs()*2.).min(16.),6.])
             }
             "belt"|"blink"=>None,
             _ if self.hits(f,tick)=>Some([0.,15.]),
@@ -203,6 +205,8 @@ pub struct Layout{
     // Route for bots: (x, y, half width), from start to finish.
     #[serde(skip)] path:Vec<[f32;3]>,
     #[serde(skip)] checkpoints:Vec<f32>,
+    // Checkpoint pads the client draws: (x, y, half width). Step on one to save there.
+    pub pads:Vec<[f32;3]>,
     pub finish:f32,
     pub arch:f32,
 }
@@ -213,7 +217,11 @@ thread_local!{ static TRACK:Cell<usize>=const{Cell::new(0)}; }
 pub fn use_track(t:usize){ TRACK.with(|c|c.set(t.min(TRACKS-1))); }
 pub fn layout()->&'static Layout{
     static L:OnceLock<Vec<Layout>>=OnceLock::new();
-    &L.get_or_init(||vec![build(),belts(),blinks(),pushers(),chaos()])[TRACK.with(|c|c.get())]
+    &L.get_or_init(||{
+        let mut all=vec![build(),belts(),blinks(),pushers(),chaos()];
+        for l in &mut all { l.pads=l.checkpoints.iter().filter(|&&c|c<0.).map(|&c|path_on(&l.path,c)).collect(); }
+        all
+    })[TRACK.with(|c|c.get())]
 }
 
 const BLUE:&str="#2ec4ff";const YELLOW:&str="#ffc928";const ORANGE:&str="#ff9a2a";const CARPET:&str="#f2c12e";
@@ -375,8 +383,8 @@ pub fn ground_at(x:f32,y:f32,tick:u32,gates:&[Gate])->bool{
     // Blinking tiles hold exactly where they are drawn (no extra edge: seams between them are holes too).
     ground(x,y) || gates.iter().any(|g|g.kind=="blink" && g.solid(tick) && (x-g.x).abs()<=g.span+3. && (y-g.z).abs()<=g.span+3.)
 }
-fn path_at(y:f32)->[f32;3]{
-    let p=&layout().path;
+fn path_at(y:f32)->[f32;3]{ path_on(&layout().path,y) }
+fn path_on(p:&[[f32;3]],y:f32)->[f32;3]{
     if y>=p[0][1]{return p[0];}
     for w in p.windows(2){
         if y<=w[0][1] && y>=w[1][1]{
@@ -569,7 +577,8 @@ impl Match{
                     // A few ticks of "coyote time" after the edge, so a late jump still counts.
                     f.grace=3;
                     f.rescue=!f.bot; f.elevation=0.;
-                    for (i,&c) in l.checkpoints.iter().enumerate(){ if f.y<=c {f.checkpoint=f.checkpoint.max(i as i32);} }
+                    // Saved only by stepping on a checkpoint pad (skip it and you go back to the last one you touched).
+                    for (i,&c) in l.checkpoints.iter().enumerate(){ if (f.y-c).abs()<=PAD_HALF {f.checkpoint=f.checkpoint.max(i as i32);} }
                     // Conveyor belts carry whoever stands on them.
                     for g in self.gates.iter().filter(|g|g.kind=="belt"){
                         if (f.x-g.x).abs()<=g.span && (f.y-g.z).abs()<=g.height { f.x+=g.accel; f.y+=g.speed; }
@@ -623,6 +632,11 @@ mod tests {
         let f=human(&mut g);f.x=345.;f.y=-1900.;f.input.x=1.;
         for _ in 0..10{g.step();}
         assert!(g.fighters[0].x<=335.,"rail holds you in: {}",g.fighters[0].x);
+        assert_eq!(g.fighters[0].checkpoint,0,"walking past a pad without touching it saves nothing");
+        // Stand on the pad at -1500: saved there.
+        let p=path_at(-1500.);
+        let f=&mut g.fighters[0];f.x=p[0];f.y=-1500.;f.input.x=0.;
+        for _ in 0..3{g.step();}
         assert_eq!(g.fighters[0].checkpoint,3);
         let f=&mut g.fighters[0];f.x=0.;f.y=-1440.;f.input.x=0.;f.hit_flash=0;f.air=0;
         for _ in 0..(8+FALL_TICKS as u32){g.step();}
@@ -778,7 +792,7 @@ mod tests {
 }
 
 impl B{
-    fn new()->Self{ B{l:Layout{pieces:vec![],walls:vec![],gates:vec![],path:vec![],checkpoints:vec![],finish:0.,arch:0.}} }
+    fn new()->Self{ B{l:Layout{pieces:vec![],walls:vec![],gates:vec![],path:vec![],checkpoints:vec![],pads:vec![],finish:0.,arch:0.}} }
     /// The same start pad on every track.
     fn start_pad(&mut self){
         self.trap(130.,300.,-180.,200.);

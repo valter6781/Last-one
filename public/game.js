@@ -481,8 +481,9 @@ function sounds(data,me,was,prev){
   if(isFriends() && firstVisit) return; // the invite card comes first
   const tips=[
     ["🕹️","Как играть","Левый палец — бег (джойстик где коснёшься). Справа: «Прыжок» (два раза — сальто), «Нырок» и приём твоего бойца (у каждого свой: огонь, таран, паутина…)."],
+    ["👆","Камера","Веди пальцем по правой половине экрана влево или вправо — камера повернётся. В забеге она сама встаёт за спину."],
     ["🔥","Выживание","Плитка под тобой загорается и падает. Не стой на месте, сталкивай соперников в лаву — последний на поле побеждает."],
-    ["🏁","Забег и Турнир","В забеге прыгай через лаву и барьеры. Сорвался — жми прыжок, пока тонешь! В турнире 3 раунда: пройди квалификацию и выиграй финал."],
+    ["🏁","Забег и Турнир","В забеге прыгай через лаву и барьеры. Наступи на зелёную плиту «Сохранение» — после падения вернёшься на неё. Сорвался — жми прыжок, пока тонешь! В турнире 3 раунда: пройди квалификацию и выиграй финал."],
   ];
   let i=0;
   const wrap=document.createElement("div");wrap.className="tips";
@@ -937,9 +938,10 @@ for (const [index, item] of portraits.entries()) {
   button.addEventListener("click",async()=>{
     if(!ownsFighter(index)){
       const d=window.lastOneSeasonData, price=d?.fighter_prices?.[index], coins=d?.me?.coins??0;
-      if(price===-1){ toast("Этот боец — награда пропуска сезона"); return; }
+      const note=(t,bad)=>{const n=byId("skin-note");n.textContent=t;n.classList.toggle("bad",!!bad);n.hidden=false;clearTimeout(note.t);note.t=setTimeout(()=>n.hidden=true,4000);};
+      if(price===-1){ note("🎟 Этот боец — награда пропуска сезона"); return; }
       if(!price) return;
-      if(coins<price){ toast("Нужно "+price.toLocaleString("ru-RU")+" 🪙 · у тебя "+coins.toLocaleString("ru-RU"),true); return; }
+      if(coins<price){ const pay=window.lastOneSeasonData?.pay||[50,10,5]; note("🔒 Нужно ещё "+(price-coins).toLocaleString("ru-RU")+" 🪙 — играй раунды: победа +"+pay[0]+", остальные +"+pay[1]+", подарок дня и задания тоже дают монеты",true); return; }
       const ask=(text)=>new Promise(ok=>tg?.showConfirm?tg.showConfirm(text,ok):ok(window.confirm(text)));
       if(!await ask("Купить бойца «"+item.label+"» за "+price.toLocaleString("ru-RU")+" монет?")) return;
       await window.lastOneClaim?.("fighter",index);
