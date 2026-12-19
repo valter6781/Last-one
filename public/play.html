@@ -47,12 +47,15 @@ function layout(){
   const w=innerWidth,h=innerHeight,s=frame.style;
   if(h>w){
     // Upright phone: rotate so the game's top edge faces the right side of the screen.
-    s.width=(h-top)+"px";s.height=w+"px";s.top=top+"px";
-    s.transformOrigin="top left";s.transform="rotate(90deg) translateY(-100%)";
+    // The game keeps exactly the landscape size (so nothing moves when you turn the phone) and is
+    // scaled down to fit below Telegram's bar, centred across the screen.
+    const k=Math.min(1,(h-top)/h), left=(w-k*w)/2;
+    s.width=h+"px";s.height=w+"px";s.top="0px";s.left="0px";
+    s.transformOrigin="top left";s.transform=`translate(${left}px,${top}px) rotate(90deg) scale(${k}) translateY(-100%)`;
   }else{
     // Landscape: the game fills the whole screen (art under Telegram's Close/⋯ buttons);
     // the game itself moves only its top buttons below them.
-    s.width=w+"px";s.height=h+"px";s.top="0px";
+    s.width=w+"px";s.height=h+"px";s.top="0px";s.left="0px";
     s.transform="none";
   }
   try{frame.contentWindow.lastOneInset?.();}catch{}

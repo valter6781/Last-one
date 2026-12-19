@@ -663,7 +663,7 @@ function updateRoundHud(frame,player) {
     !frame.tiles?.some(tile=>{
       const dx=Math.abs(tile.x-player.x), dy=Math.abs(tile.y-player.y);
       const remaining=tile.falls_at-frame.tick;
-      return (tile.layer||0)===(player.layer||0) && remaining>0 && remaining<=45 && dx<36.4 && dy+dx/Math.sqrt(3)<=42;
+      return (tile.layer||0)===(player.layer||0) && remaining>0 && remaining<=40 && dx<36.4 && dy+dx/Math.sqrt(3)<=42;
     });
 }
 const portraits = arena3D.portraits();
@@ -764,10 +764,26 @@ function draw(now) {
       // Your own jump is drawn from the prediction only (mixing in the late server arc made one jump look like two or three).
       const fix=(f,ox,oy)=>f.id===you?{...f,x:ox,y:oy,lift:localLift,air:pred.air,flip:Boolean(pred.flip&&pred.air>0)}:f;
       fighters=fighters.map(f=>fix(f,sx-dx*alpha+dx,sy-dy*alpha+dy));
+      // Tiles light up under your feet at once (the server confirms a moment later).
+      const me=latest.fighters.find(f=>f.id===you);
+      if(!latest.race && me && pred.air===0 && latest.tick>=120 && latest.tiles){
+        const L=me.layer||0, x=sx-dx*alpha+dx, y=sy-dy*alpha+dy;
+        for(const tile of latest.tiles){
+          if((tile.layer||0)!==L || tile.falls_at<=latest.tick+36) continue;
+          for(let k=0;k<7;k++){
+            const px=k?x+9*Math.cos(k*Math.PI/3):x, py=k?y+9*Math.sin(k*Math.PI/3):y;
+            const ax=Math.abs(px-tile.x), ay=Math.abs(py-tile.y);
+            if(ax<=36.37 && ay+ax/Math.sqrt(3)<=42){tile.falls_at=latest.tick+36;break;}
+          }
+        }
+      }
       if(prev) prev={...prev,fighters:prev.fighters.map(f=>fix(f,sx-dx*alpha,sy-dy*alpha))};
     }
+    // Traps are drawn where the server sees them when it handles *your* moves (your fighter is
+    // predicted ahead), so a beam you see touching you really does hit you.
+    const gateTick=latest.race&&pred.active?latest.tick+Math.min(14,(now-receivedAt)/33.3+rtt/2/33.3):undefined;
     arena3D.draw({
-      tiles: latest.tiles,gates,finish,course,race:latest.race,capacity:latest.capacity,
+      tiles: latest.tiles,gates,finish,course,race:latest.race,capacity:latest.capacity,gateTick,
       fighters,
       tick: drawTick,
       winner: latest.winner,

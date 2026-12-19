@@ -16,7 +16,7 @@ type Quality = "low" | "medium" | "high";
 type Tile = {layer?:number;x:number;y:number;falls_at:number;height?:number};
 type Fighter = {shield?:number;flash?:number;skill?:number;layer?:number;drop_ticks?:number;place?:number;id:number;name?:string;flag?:string;x:number;y:number;alive:boolean;skin?:number;air?:number;flip?:boolean;lift?:number;elevation?:number;pulse?:number;dash_flash?:number;hit_flash?:number};
 type Snapshot = {tick:number;tiles:Tile[];fighters:Fighter[];over?:boolean;winner?:number|null};
-type Frame = {race?:boolean;gates?:Gate[];finish?:number;course?:Layout|null;capacity?:number;tiles:Tile[];tick:number;fighters:Fighter[];previous?:Snapshot|null;alpha:number;now:number;winner?:number|null;over?:boolean;you?:number};
+type Frame = {gateTick?:number;race?:boolean;gates?:Gate[];finish?:number;course?:Layout|null;capacity?:number;tiles:Tile[];tick:number;fighters:Fighter[];previous?:Snapshot|null;alpha:number;now:number;winner?:number|null;over?:boolean;you?:number};
 type Joint = {node:T.Object3D;rest:T.Quaternion;kind:"arm"|"leg"|"head"|"spine";side:number;ax:number;az:number;vx:number;vz:number};
 type Rag = {kind:"die"|"drop";t:number;px:number;py:number;pz:number;vx:number;vy:number;vz:number;rx:number;rz:number;wx:number;wz:number;sunk?:number};
 type Actor = {asset?:unknown;diveAt?:number;lastDash?:number;joints:Joint[];rag?:Rag;landed?:number;hitSeen?:number;tilt:[number,number];trail:T.Group;bubble:T.Mesh;root:T.Group;rig:T.Group;limbs:T.Group[];angle:number;fall?:number;seenAlive:boolean;wave:T.Mesh;skin:number;animation?:ReturnType<typeof makeActions>;motion?:Motion;action?:T.AnimationAction};
@@ -385,7 +385,7 @@ class Arena3D {
     this.scenery.visible=!frame.race;
     // The crater wall stays fixed; floors drop inside it.
     this.scenery.position.y=0;
-    if(frame.race && frame.gates)this.course.update(frame.gates,frame.course,frame.tick-1+frame.alpha,this.camera);
+    if(frame.race && frame.gates)this.course.update(frame.gates,frame.course,frame.gateTick??frame.tick-1+frame.alpha,this.camera);
     // On the long course the lava follows the runner.
     this.molten.position.set(0,frame.race?-137:-396,frame.race?(target?.y??0)-600:0);
     this.molten.scale.setScalar(frame.race?4.6:2.35);
@@ -431,7 +431,8 @@ class Arena3D {
       // Slower, longer fall (about 1.5 s) so you can watch the floor go.
       const age=collapsed===undefined?0:(now-collapsed)*.018;
       if(age>=28) continue;
-      const stage=left<=0?3:left<=13?2:left<=32?1:0;
+      // A touched tile glows for its whole fuse (36 ticks), cracking in the last moments.
+      const stage=left<=0?3:left<=36?2:left<=60?1:0;
       // Shake just before falling, then tip over while dropping.
       const shake=left>0&&left<24?Math.sin(now*.06+tile.x)*(24-left)*.06:0;
       this.tilePose.position.set(tile.x+shake,(tile.height??0)-age*age*.3,tile.y+shake*.6);
@@ -1073,7 +1074,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-39";
+    runtime.src="game.js?v=land-40";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

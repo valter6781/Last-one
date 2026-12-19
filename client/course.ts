@@ -24,6 +24,57 @@ function canvasTexture(w:number,h:number,draw:(c:CanvasRenderingContext2D)=>void
   return tex;
 }
 
+// Floor in the style of the survival arena: glazed stone hex tiles (purple, magenta, a few blue),
+// drawn in world space so every slab lines up with the same tile grid.
+const THEMES:Record<string,number>={"#2ec4ff":0,"#ffc928":1,"#f2c12e":1,"#ff9a2a":2};
+function stoneFloor(theme:number){
+  const m=new T.MeshStandardMaterial({color:0xffffff,roughness:.8,metalness:0});
+  m.customProgramCacheKey=()=>"course-stone-"+theme;
+  m.onBeforeCompile=shader=>{
+    shader.uniforms.theme={value:theme};
+    shader.vertexShader=shader.vertexShader
+      .replace("#include <common>","#include <common>\nvarying vec3 wPos;varying vec3 wNrm;")
+      .replace("#include <begin_vertex>","#include <begin_vertex>\nwPos=(modelMatrix*vec4(transformed,1.)).xyz;wNrm=normalize(mat3(modelMatrix)*objectNormal);");
+    shader.fragmentShader=shader.fragmentShader
+      .replace("#include <common>",`#include <common>
+        varying vec3 wPos;varying vec3 wNrm;uniform float theme;
+        float grain(vec2 v){vec3 a=fract(v.xyx*vec3(.1031,.11369,.13787));a+=dot(a,a.yzx+19.19);return fract((a.x+a.y)*a.z);}
+        float clouds(vec2 p){vec2 f=fract(p);f=f*f*(3.-2.*f);vec2 i=floor(p);
+          return mix(mix(grain(i),grain(i+vec2(1.,0.)),f.x),mix(grain(i+vec2(0.,1.)),grain(i+1.),f.x),f.y);}`)
+      .replace("#include <color_fragment>",`#include <color_fragment>
+        vec2 q=wPos.xz/72.7;
+        vec2 rr=vec2(1.,1.7320508),hh=rr*.5;
+        vec2 a=mod(q,rr)-hh,b=mod(q-hh,rr)-hh;
+        vec2 g=dot(a,a)<dot(b,b)?a:b;
+        vec2 cell=q-g;
+        float r=max(abs(g.x),dot(abs(g),vec2(.5,.8660254)))*2.;
+        float seed=fract(sin(dot(floor(cell*7.27),vec2(27.3,67.7)))*4117.13);
+        float wave=.5+.5*sin(cell.x*.95+cell.y*1.24+seed*1.8);
+        vec3 glaze;
+        if(theme<.5){
+          glaze=mix(vec3(.037,.014,.18),vec3(.215,.02,.41),wave);
+          glaze=mix(glaze,vec3(.005,.22,.7),smoothstep(.8,.95,seed));
+          glaze=mix(glaze,vec3(.44,.016,.28),1.-smoothstep(.05,.18,seed));
+        }else if(theme<1.5){
+          glaze=mix(vec3(.4,.012,.2),vec3(.62,.04,.33),wave);
+        }else{
+          glaze=mix(vec3(.007,.091,.33),vec3(.05,.55,.8),wave);
+        }
+        vec2 v=g*3.+seed*40.;
+        float cloud=clouds(v*3.)*.44+clouds(v*8.)*.29+clouds(v*19.)*.18+clouds(v*57.)*.09;
+        float stripe=smoothstep(.9,.94,r)*(1.-smoothstep(.95,.975,r));
+        float groove=smoothstep(.975,1.,r);
+        float top=smoothstep(.6,.9,wNrm.y);
+        float facet=.62+.12*g.y+.5*cloud+.12*(1.-r);
+        glaze*=.83+.28*cloud;
+        vec3 face=glaze*facet*(1.-.75*groove)+stripe*glaze*.9;
+        diffuseColor.rgb=mix(glaze*.3,face,top);`)
+      .replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
+        totalEmissiveRadiance+=glaze*(.08+.5*stripe)*smoothstep(.6,.9,wNrm.y);`);
+  };
+  return m;
+}
+
 // The obstacle course: bright slabs over the lava with rails, spinners, punchers and a finish arch.
 export class Course {
   readonly root=new T.Group();
@@ -40,6 +91,13 @@ export class Course {
     if(!m){m=new T.MeshStandardMaterial({color:new T.Color(color),roughness:.55,metalness:.05,...opts});this.mats.set(key,m);}
     return m;
   }
+  private stones=new Map<number,T.Material>();
+  private stone(color:string){
+    const theme=THEMES[color.toLowerCase()]??0;
+    let m=this.stones.get(theme);
+    if(!m){m=stoneFloor(theme);this.stones.set(theme,m);}
+    return m;
+  }
   private mesh(geo:T.BufferGeometry,mat:T.Material,parent:T.Object3D,x=0,y=0,z=0){
     const m=new T.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;
   }
@@ -50,7 +108,7 @@ export class Course {
   private slab(p:Piece){
     const color=new T.Color(p.color);
     if(p.kind==="disc"){
-      this.mesh(new T.CylinderGeometry(p.r,p.r,3,56),this.mat(color),this.root,p.x,p.top+4,p.y).castShadow=false;
+      this.mesh(new T.CylinderGeometry(p.r,p.r,3,56),this.stone(p.color),this.root,p.x,p.top+4,p.y).castShadow=false;
       return;
     }
     const shape=new T.Shape(p.pts.map(([x,y])=>new T.Vector2(x,-y)));
@@ -58,14 +116,13 @@ export class Course {
     const depth=paint?2:26;
     const geo=new T.ExtrudeGeometry(shape,{depth,bevelEnabled:!paint,bevelSize:5,bevelThickness:4,bevelSegments:2});
     geo.rotateX(-Math.PI/2);
-    const side=color.clone().multiplyScalar(.72);
-    const m=this.mesh(geo,[this.mat(color),this.mat(side)] as unknown as T.Material,this.root,0,paint?p.top+2.6:-depth,0);
+    const m=this.mesh(geo,this.stone(p.color),this.root,0,paint?p.top+2.6:-depth,0);
     if(paint)m.castShadow=false;
   }
   private rail(w:Block){
     const along=w.w>w.d, len=Math.max(w.w,w.d), thin=Math.min(w.w,w.d);
     const group=new T.Group();group.userData.rail=true;group.position.set(w.x,0,w.y);if(!along)group.rotation.y=Math.PI/2;this.root.add(group);
-    this.mesh(new T.BoxGeometry(len,16,thin+6),this.mat(0x1c7fd6),group,0,8,0);
+    this.mesh(new T.BoxGeometry(len,16,thin+6),this.mat(0x2b1766),group,0,8,0);
     const bar=this.mesh(new T.CylinderGeometry(6.5,6.5,len,12),this.mat(RAIL),group,0,27,0);bar.rotation.z=Math.PI/2;
     for(let x=-len/2;x<=len/2+1;x+=Math.max(60,len/Math.ceil(len/140))){
       this.mesh(new T.CylinderGeometry(4,4,14,8),this.mat(RAIL),group,x,18,0);

@@ -123,12 +123,10 @@ export class ChaseCamera {
       for(const t of Array.from(e.changedTouches)){
         const p=this.fingers.get(touchKey(t.identifier));
         if(!p)continue;
-        const other=Array.from(this.fingers.values()).find(q=>p!==q);
-        if(other){
-          const before=Math.hypot(p.x-other.x,p.y-other.y);
-          const after=Math.hypot(t.clientX-other.x,t.clientY-other.y);
-          if(Math.min(before,after)>8) this.zoom(before/after);
-        }else{
+        // No pinch zoom on phones (like Stumble Guys): two thumbs on the screen kept zooming the
+        // camera in and out by accident. Only the first finger turns the view.
+        if(this.fingers.keys().next().value!==touchKey(t.identifier)){p.x=t.clientX;p.y=t.clientY;continue;}
+        {
           const [dx,dy]=(window as any).lastOneLocal?.(t.clientX-p.x,t.clientY-p.y)??[t.clientX-p.x,t.clientY-p.y];
           const width=clamp(canvas.clientWidth,360,940)/this.touchSpeed;
           this.turn(dx*Math.PI*1.55/width,dy*1.5*this.touchSpeed/Math.max(canvas.clientHeight,330));

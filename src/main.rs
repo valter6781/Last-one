@@ -64,7 +64,7 @@ mod royale_tests {
         let mut g=duel();
         let centre=g.tiles.iter().position(|t|t.layer==0&&t.x.abs()<1.&&t.y.abs()<1.).unwrap();
         let before=g.tiles[centre].falls_at;
-        for _ in 0..WEAR_FROM+50 {g.step();}
+        for _ in 0..STEP_FROM+5 {g.step();}
         assert!(!g.breaking.is_empty());
         assert!(g.tiles[centre].falls_at<before);
         g.over=true;g.reset_in=1;g.step();
@@ -120,14 +120,26 @@ mod royale_tests {
         assert!(g.tiles.iter().any(|t| t.supports(f.x,f.y,g.tick)));
     }
     #[test]
+    fn standing_on_a_seam_lights_every_tile_you_touch(){
+        let mut g=duel();g.fighters[1].x=145.;
+        let a=g.tiles.iter().position(|t|t.layer==0&&t.x.abs()<1.&&t.y.abs()<1.).unwrap();
+        // the nearest neighbour of the centre tile; stand right on the edge between them
+        let b=(0..g.tiles.len()).filter(|&i|i!=a&&g.tiles[i].layer==0)
+            .min_by(|&i,&j|g.tiles[i].x.hypot(g.tiles[i].y).total_cmp(&g.tiles[j].x.hypot(g.tiles[j].y))).unwrap();
+        let (mx,my)=((g.tiles[a].x+g.tiles[b].x)/2.,(g.tiles[a].y+g.tiles[b].y)/2.);
+        while g.tick<STEP_FROM {g.fighters[0].x=mx;g.fighters[0].y=my;g.step();}
+        g.fighters[0].x=mx;g.fighters[0].y=my;g.step();
+        assert!(g.tiles[a].falls_at<=g.tick+STEP_FUSE && g.tiles[b].falls_at<=g.tick+STEP_FUSE,"both tiles glow");
+    }
+    #[test]
     fn three_floors_collapse_in_order(){
         let mut g=duel();g.fighters[1].x=145.;
         let centre=g.tiles.iter().position(|t|t.layer==0&&t.x.abs()<1.&&t.y.abs()<1.).unwrap();
-        // Standing still does nothing during the opening, then arms the tile with a long warning.
-        for _ in 0..WEAR_FROM{g.step();}
-        assert!(g.tiles[centre].falls_at>WEAR_FROM+100);
-        for _ in 0..WEAR_STAND as u32{g.step();}
-        assert_eq!(g.tiles[centre].falls_at,WEAR_FROM+WEAR_STAND as u32-1+WEAR_FUSE);
+        // Nothing lights up during the opening; then the tile under your feet glows and drops.
+        for _ in 0..STEP_FROM-1{g.step();}
+        assert!(g.tiles[centre].falls_at>STEP_FROM+100);
+        g.step();g.step();
+        assert!(g.tiles[centre].falls_at<=g.tick+STEP_FUSE);
         for level in 1..=2 {
             while g.fighters[0].layer<level && g.tick<2000{g.step();}
             assert_eq!(g.fighters[0].layer,level);
@@ -461,9 +473,11 @@ const FIRST_FALL:u32=180;
 // Standing still heats a tile only after the opening, and the warning lasts ~1.8 s.
 // Standing still drops your tile only after the opening seconds, and only after you've
 // stood still for a moment (a bit quicker on the lower floors).
-const WEAR_FROM:u32=240;
-const WEAR_STAND:u16=45;
-const WEAR_FUSE:u32=42;
+// Hex-A-Gone rule: a touched tile glows for STEP_FUSE ticks (1.2 s) and then drops.
+const STEP_FROM:u32=120;
+const STEP_FUSE:u32=36;
+const STEP_SETTLE:u8=15;
+const FOOT:f32=9.;
 const SPAWNS:[(i32,i32);20]=[
     (0,2),(2,0),(0,-2),(-2,0),(-2,2),(2,-2),
     (0,4),(4,0),(0,-4),(-4,0),(-4,4),(4,-4),
@@ -1058,6 +1072,7 @@ impl Match {
         if self.race { self.race_step(); return; }
         if self.mode>=2 { self.hazards(); }
         let mut activate=Vec::new();
+        let mut steps:Vec<(u8,f32,f32)>=Vec::new();
         for fighter in &mut self.fighters {
             if fighter.alive && fighter.air == 0 {
                 if fighter.drop_ticks>0{
@@ -1069,24 +1084,18 @@ impl Match {
                         fighter.y+=(ty-fighter.y)/n;
                     }
                     fighter.drop_ticks-=1;
-                    if fighter.drop_ticks==0 {fighter.drop_to=None;fighter.settle=90;}
+                    if fighter.drop_ticks==0 {fighter.drop_to=None;fighter.settle=STEP_SETTLE;}
                     if fighter.drop_ticks>0 {continue;}
                 }
-                if let Some((i,tile)) = self.tiles.iter_mut().enumerate().find(|(_,tile)| tile.layer==fighter.layer && tile.supports(fighter.x, fighter.y, self.tick)) {
+                if let Some(tile) = self.tiles.iter_mut().find(|tile| tile.layer==fighter.layer && tile.supports(fighter.x, fighter.y, self.tick)) {
                     fighter.elevation = tile.height;
                     // Players get ~0.3 s to jump off a tile that has just gone (their press travels over the network).
                     fighter.grace=if fighter.bot {3} else {HUMAN_GRACE};
-                    // Standing still heats your tile (a crowd heats it faster). Running doesn't, and you
-                    // get a few seconds after landing on a floor. Once armed its deadline cannot move.
                     fighter.settle=fighter.settle.saturating_sub(1);
-                    let still=fighter.run[0].hypot(fighter.run[1])<1.2 && fighter.air==0;
-                    let heat=if still {1} else if self.tick%3==0 {1} else {0};
-                    if self.mode==0 && heat>0 && fighter.settle==0 && tile.falls_at > self.tick+WEAR_FUSE && self.tick>=WEAR_FROM {
-                        self.wear[i]+=heat;
-                        if self.wear[i]>=WEAR_STAND-5*tile.layer as u16 {
-                            tile.falls_at=self.tick+WEAR_FUSE;
-                            self.breaking.push((i,tile.falls_at));
-                        }
+                    // Every tile your feet touch lights up and drops a moment later (several at once if
+                    // you stand on a seam). Not in the air, not in the opening, not right after landing.
+                    if self.mode==0 && fighter.air==0 && fighter.settle==0 && self.tick>=STEP_FROM {
+                        steps.push((fighter.layer,fighter.x,fighter.y));
                     }
                 } else if fighter.grace>0 {
                     fighter.grace-=1;
@@ -1108,6 +1117,18 @@ impl Match {
                     activate.push(layer);
                 } else {
                     fighter.alive = false;
+                }
+            }
+        }
+        let tick=self.tick;
+        for (layer,x,y) in steps {
+            for k in 0..7 {
+                let (px,py)=if k==0 {(x,y)} else {let a=k as f32*std::f32::consts::TAU/6.;(x+FOOT*a.cos(),y+FOOT*a.sin())};
+                for (i,tile) in self.tiles.iter_mut().enumerate() {
+                    if tile.layer==layer && tile.falls_at>tick+STEP_FUSE && tile.supports(px,py,tick) {
+                        tile.falls_at=tick+STEP_FUSE;
+                        self.breaking.push((i,tile.falls_at));
+                    }
                 }
             }
         }
