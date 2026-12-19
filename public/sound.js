@@ -3,6 +3,7 @@
 (()=>{
   const load=(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:Math.max(0,Math.min(1,Number(v)));}catch{return d;}};
   let musicLevel=load("last-one-music",.5), sfxLevel=load("last-one-sfx",.8);
+  const last={};
   let ctx=null, master, musicBus, sfxBus, noiseBuf, scene="menu", nextNote=0, step=0, timer=null;
 
   function init(){
@@ -60,17 +61,19 @@
   // Music: a short looping groove, calm in the menu and faster in a match.
   const SONGS={
     menu:{bpm:96,bass:[48,48,55,55,53,53,52,55],chords:[[60,64,67],[57,60,64],[53,57,60],[55,59,62]],lead:[72,0,76,0,79,77,76,0,74,0,72,74,76,0,0,0],drums:false},
-    match:{bpm:128,bass:[45,45,52,45,48,48,55,48],chords:[[57,60,64],[53,57,60],[55,59,62],[52,55,59]],lead:[69,72,76,72,74,0,72,69,67,69,72,0,76,74,72,0],drums:true},
+    match:{bpm:126,bass:[48,48,55,48,45,45,52,45],chords:[[60,64,67],[57,60,64],[53,57,60],[55,59,62]],lead:[72,74,76,79,76,74,72,0,74,76,77,76,74,72,71,0],drums:true},
   };
   const midi=n=>440*Math.pow(2,(n-69)/12);
   function schedule(){
     if(!ctx||scene==="off"||musicLevel<=0){ return; }
     const song=SONGS[scene]; const beat=60/song.bpm/2; // eighth notes
+    // After a pause (volume at 0, hidden tab) skip the missed notes instead of playing them all at once.
+    if(nextNote<ctx.currentTime-.1) nextNote=ctx.currentTime+.05;
     while(nextNote<ctx.currentTime+.25){
       const at=nextNote-ctx.currentTime, s=step%16, bar=Math.floor(step/16)%4;
       if(s%2===0) tone(midi(song.bass[(s/2)%8]-12),beat*1.8,{type:"triangle",vol:.5,at,bus:musicBus});
       if(s%4===0) for(const n of song.chords[bar]) tone(midi(n),beat*3.6,{type:"sine",vol:.09,at,bus:musicBus,attack:.03});
-      const l=song.lead[s]; if(l && bar%2===1) tone(midi(l),beat*.9,{type:"square",vol:.06,at,bus:musicBus});
+      const l=song.lead[s]; if(l && bar%2===1) tone(midi(l),beat*.9,{type:"triangle",vol:.09,at,bus:musicBus});
       if(song.drums){
         if(s%4===0) tone(110,.12,{type:"sine",to:40,vol:.6,at,bus:musicBus});
         if(s%4===2) noise(.05,{vol:.12,from:8000,to:6000,at,bus:musicBus,type:"highpass"});
@@ -86,7 +89,14 @@
   }
 
   window.lastOneSound={
-    play(name){ if(!ctx||sfxLevel<=0||ctx.state!=="running")return; try{SFX[name]?.();}catch{} },
+    play(name){
+      if(!ctx||sfxLevel<=0) return;
+      const now=performance.now();
+      // The same sound twice within 60 ms is one event.
+      if(last[name] && now-last[name]<60) return; last[name]=now;
+      const go=()=>{try{SFX[name]?.();}catch{}};
+      if(ctx.state==="running") go(); else ctx.resume().then(go).catch(()=>{});
+    },
     scene(next){ if(next===scene)return; scene=next; step=0; if(ctx) nextNote=ctx.currentTime+.1; },
     setMusic(v){ musicLevel=v; try{localStorage.setItem("last-one-music",String(v));}catch{} if(musicBus) musicBus.gain.setTargetAtTime(v*.32,ctx.currentTime,.05); },
     setSfx(v){ sfxLevel=v; try{localStorage.setItem("last-one-sfx",String(v));}catch{} if(sfxBus) sfxBus.gain.setTargetAtTime(v*.9,ctx.currentTime,.05); },

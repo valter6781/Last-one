@@ -1040,8 +1040,8 @@ function RenderSettings() {
       setSelected(next);
       try { localStorage.setItem("last-one-quality-v3",next); } catch { /* optional preference */ }
     }}><option value="low">Низкая</option><option value="medium">Средняя</option><option value="high">Высокая</option></select></label>
-    <label>Музыка <input type="range" min="0" max="100" value={music} onChange={e=>{const v=Number(e.currentTarget.value);setMusic(v);(window as any).lastOneSound?.setMusic(v/100);}}/></label>
-    <label>Звуки <input type="range" min="0" max="100" value={sfx} onChange={e=>{const v=Number(e.currentTarget.value);setSfx(v);(window as any).lastOneSound?.setSfx(v/100);(window as any).lastOneSound?.play("jump");}}/></label>
+    <label>Музыка <input type="range" min="0" max="100" value={music} onChange={e=>{const v=Number(e.currentTarget.value);setMusic(v);(window as any).lastOneSound?.setMusic(v/100);}}/> <small>{music}%</small></label>
+    <label>Звуки <input type="range" min="0" max="100" value={sfx} onChange={e=>{const v=Number(e.currentTarget.value);setSfx(v);(window as any).lastOneSound?.setSfx(v/100);}} onPointerUp={()=>(window as any).lastOneSound?.play("jump")}/> <small>{sfx}%</small></label>
     <output id="render-meter" aria-label="Частота кадров и вызовы рендера"/>
   </div>;
 }
@@ -1071,7 +1071,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-47";
+    runtime.src="game.js?v=land-50";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

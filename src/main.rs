@@ -536,7 +536,7 @@ const HUMAN_GRACE:u8=9;
 // Public rooms: 20 s to gather players before the first round, 12 s between rounds.
 // Short for now (user asked): 2 s before the first round and between rounds.
 const PUBLIC_WAIT:u16=60;
-const PUBLIC_NEXT:u16=120;
+const PUBLIC_NEXT:u16=150;
 // A readable fall to the next floor (about 1 s).
 const DROP:u8=30;
 fn arena(large:bool)->Vec<Tile>{
@@ -571,6 +571,9 @@ fn platform()->Vec<Tile>{
 struct Match {
     #[serde(skip)]
     last_alive:Vec<u64>,
+    // Changes every round so bots don't play every round the same way.
+    #[serde(skip)]
+    seed:u64,
     race:bool,
     // Which obstacle course (0..course::TRACKS) a race room runs.
     track:u8,
@@ -709,7 +712,7 @@ impl Match {
         let large = capacity == LARGE_CAPACITY;
         let bots = if capacity == 4 { 2 } else { 3 };
         let tiles=arena(large);
-        Self {last_alive:vec![],race:false,track:0,mode:0,gates:vec![],finish_at:course::RACE_TICKS, fighters: (0..bots).map(|slot| Fighter::new(slot as u64, true, slot, large)).collect(), wear:vec![0;tiles.len()], tiles,breaking:vec![],
+        Self {last_alive:vec![],seed:0,race:false,track:0,mode:0,gates:vec![],finish_at:course::RACE_TICKS, fighters: (0..bots).map(|slot| Fighter::new(slot as u64, true, slot, large)).collect(), wear:vec![0;tiles.len()], tiles,breaking:vec![],
             tick: 0, winner: None, over: false, capacity, reset_in: 0, starts_in: 60,
             floors:[Some(0),None,None], friends:false, public:false, lobby:false, host:None, map_rev:0, solo:false }
     }
@@ -849,6 +852,7 @@ impl Match {
                 }
 
                 self.winner = None;
+                self.seed=self.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407 ^ std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d|d.as_nanos() as u64).unwrap_or(7));
                 self.over = false;
             }
             return;
@@ -937,7 +941,7 @@ impl Match {
             // Bots on the hazard maps: hop over a beam that is about to reach them, and head for
             // the gap of an oncoming wall (jumping the low ones). They misjudge now and then.
             if fighter.bot && self.mode>=2 {
-                let r=|k:u64| noise(self.tick as u64*977 + fighter.id*131 + k);
+                let r=|k:u64| noise(self.tick as u64*977 + fighter.id*131 + k + self.seed);
                 for g in &self.gates {
                     if g.kind=="wall" {
                         let w=course::wall_state(self.tick,g.span);
@@ -969,14 +973,14 @@ impl Match {
                     }
                 }
             }
-            let tick=self.tick;
+            let tick=self.tick; let seed=self.seed;
             let race=self.race;
             let fighter = &mut self.fighters[index];
             let mut bot_dash=false;
             if fighter.bot && !race {
                 // React with a short delay, aim a little off, turn smoothly, vary the pace,
                 // hesitate now and then, and throw in the odd hop or dash like a person would.
-                let r=|k:u64| noise(tick as u64*131 + fighter.id*7919 + k);
+                let r=|k:u64| noise(tick as u64*131 + fighter.id*7919 + k + seed);
                 // Look where the bot is actually heading (and at the tile under it), not only where it wants to go.
                 let probe=|d:f32| (fighter.x+fighter.bot_dir[0]*d, fighter.y+fighter.bot_dir[1]*d);
                 let (ax,ay)=probe(38.);
@@ -1044,6 +1048,8 @@ impl Match {
                 }
             }
             fighter.last_skill=fighter.input.skill;
+            // Race: no diving in mid-air (hop + dive spam was faster than running).
+            if self.race && fighter.air>0 && fighter.input.dash != fighter.last_dash { fighter.last_dash=fighter.input.dash; }
             if fighter.input.dash != fighter.last_dash && fighter.dash_cooldown == 0 {
                 fighter.dash_cooldown = dive_cd;
                 fighter.dash_flash = 9;

@@ -343,3 +343,10 @@ html.tg-bar dialog[open]{margin-top:calc(var(--tg-top) + 4px);max-height:calc(10
 #results-ok{font-weight:900;border-radius:12px;padding:8px 22px;background:linear-gradient(#ffe97f,#ffa21a);color:#39194b;border:1px solid #fff1a3}
 @media (max-height:420px){#results-list li{padding:3px 8px;font-size:12px}.results-card h2{font-size:18px;margin-bottom:5px}}
 body.spectating .match-controls #stick,body.spectating .match-controls .actions,body.spectating #pad-zone{visibility:hidden}
+/* Beta fixes: bigger mode/track/players selects, the box grows instead of spilling; track names fit. */
+#lobby .mode{height:auto!important;min-height:clamp(67px,11dvh,105px)}
+#lobby .mode select{min-height:26px}
+#lobby .mode.race{bottom:max(3dvh,env(safe-area-inset-bottom))!important}
+#track-pick button{flex:1 1 30%;font-size:11px;white-space:nowrap}
+html.tg-bar dialog[open]{max-height:calc(100dvh - var(--tg-top) - 20px)}
+.in-match #toast{top:30%}

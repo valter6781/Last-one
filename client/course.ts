@@ -277,7 +277,7 @@ export class Course {
     const plane=new T.Mesh(new T.PlaneGeometry(w,l),mat);
     plane.rotation.x=-Math.PI/2;
     // Chevrons point where the belt carries you (+y in the world is towards the start).
-    plane.rotation.z=Math.atan2(vx,-vy)+Math.PI;
+    plane.rotation.z=Math.atan2(-vx,-vy);
     if(Math.abs(vx)>Math.abs(vy)){ plane.geometry=new T.PlaneGeometry(l,w); tex.repeat.set(tex.repeat.y,tex.repeat.x); }
     plane.position.set(g.x??0,5.2,g.z);plane.receiveShadow=true;
     this.root.add(plane);
@@ -285,7 +285,7 @@ export class Course {
   }
   // Blinking tile: a stone hex-style slab that glows red, shakes and drops away, then comes back.
   private blinkTile(g:Gate){
-    const geo=new T.BoxGeometry(g.span*2-4,24,g.span*2-4);
+    const geo=new T.BoxGeometry(g.span*2+4,24,g.span*2+4);
     const mat=new T.MeshStandardMaterial({color:0x7a3cff,roughness:.55,emissive:0x2a0a66,emissiveIntensity:.6});
     const box=new T.Mesh(geo,mat);box.position.set(g.x??0,-12,g.z);box.castShadow=box.receiveShadow=true;
     const rim=new T.Mesh(new T.BoxGeometry(g.span*2,4,g.span*2),new T.MeshStandardMaterial({color:0xffd23a,emissive:0x664400}));

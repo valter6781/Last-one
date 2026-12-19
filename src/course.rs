@@ -249,7 +249,7 @@ impl B{
 
 /// The whole course, from the start pad (y>0) to the finish (most negative y).
 fn build()->Layout{
-    let mut b=B{l:Layout{pieces:vec![],walls:vec![],gates:vec![],path:vec![],checkpoints:vec![],finish:0.,arch:0.}};
+    let mut b=B::new();
     // 1. Start pad.
     b.trap(130.,300.,-180.,200.);
     b.wall(0.,136.,600.,12.);
@@ -326,14 +326,27 @@ fn build()->Layout{
     for s in [-1.,1.]{ b.stone(s*110.,-5030.,100.,85.,false); }
     b.stone(0.,-5155.,140.,100.,true); b.spinner(0.,-5155.,-0.07,60.,false);
     b.path(0.,-4905.,30.);b.path(-110.,-5030.,15.);b.path(0.,-5155.,30.);
-    // 10. Finish: a yellow carpet between rails, under the arch.
-    b.trap(-5245.,200.,-5720.,300.);
-    b.rect_at(0.,-5480.,300.,300.,CARPET,1.5);
-    for s in [-1.,1.]{ b.wall(s*156.,-5470.,10.,250.); }
-    b.path(0.,-5255.,70.);b.path(0.,-5700.,70.);
-    b.l.checkpoints.push(-5270.);
-    b.l.arch=-5420.;
-    b.l.finish=-5420.;
+    // 10. Hurdle hall with sliding walls.
+    let mut y=-5205.-GAP;
+    let len=900.;
+    b.hall(y,len,220.);
+    for k in 0..4 { b.hurdle(0.,y-150.-k as f32*200.,214.); }
+    for k in 0..3 { b.slider(0.,y-250.-k as f32*200.,70.,60.,0.048+k as f32*0.006,k as f32*1.9); }
+    b.path(0.,y-15.,60.);b.path(0.,y-len+15.,60.);
+    b.l.checkpoints.push(y-25.);
+    y-=len+GAP;
+    // 11. Blinking staircase over the lava.
+    y=blink_run(&mut b,y,6,170.,42.,55.,60.)-GAP;
+    // 12. Sweeper platform, then the finish.
+    let len=560.;
+    b.l.checkpoints.push(y-25.);
+    b.rect(0.,y-len/2.,520.,len,BLUE);
+    b.spinner(0.,y-len/2.,0.034,250.,true);
+    b.path(0.,y-15.,60.);b.path(0.,y-len+15.,60.);
+    y-=len+GAP;
+    y=sweep_island(&mut b,y)-GAP;
+    y=blink_run(&mut b,y,5,160.,40.,55.,60.)-40.;
+    b.finale(y);
     b.l
 }
 fn inside(p:&Piece,x:f32,y:f32,m:f32)->bool{
@@ -347,10 +360,13 @@ fn inside(p:&Piece,x:f32,y:f32,m:f32)->bool{
         (ex*(y-a[1])-ey*(x-a[0]))/len<=m
     })
 }
-pub fn ground(x:f32,y:f32)->bool{ layout().pieces.iter().any(|p|inside(p,x,y,9.)) }
+pub fn ground(x:f32,y:f32)->bool{ layout().pieces.iter().any(|p|inside(p,x,y,EDGE)) }
+/// How far past an edge your feet still hold (small: gaps really need a jump).
+const EDGE:f32=5.;
 /// Floor under you right now: the fixed pieces plus blinking tiles that are currently up.
 pub fn ground_at(x:f32,y:f32,tick:u32,gates:&[Gate])->bool{
-    ground(x,y) || gates.iter().any(|g|g.kind=="blink" && g.solid(tick) && (x-g.x).abs()<=g.span+9. && (y-g.z).abs()<=g.span+9.)
+    // Blinking tiles hold exactly where they are drawn (no extra edge: seams between them are holes too).
+    ground(x,y) || gates.iter().any(|g|g.kind=="blink" && g.solid(tick) && (x-g.x).abs()<=g.span+3. && (y-g.z).abs()<=g.span+3.)
 }
 fn path_at(y:f32)->[f32;3]{
     let p=&layout().path;
@@ -445,10 +461,23 @@ pub fn steer(f:&Fighter, tick:u32, gates:&[Gate])->([f32;2],bool,bool){
     // (but never wait on a tile that is itself about to drop).
     let on_blink=|x:f32,y:f32,t:u32| gates.iter().filter(|g|g.kind=="blink").find(|g|(x-g.x).abs()<=g.span+4. && (y-g.z).abs()<=g.span+4.).map(|g|g.solid(t));
     let here=on_blink(f.x,f.y,tick+12);
+    let mut retreat=false;
+    let escaping=here==Some(false);
+    if escaping {
+        // My tile is about to drop: get off it, forward, sideways or back, whichever stays up.
+        let safe=|x:f32,y:f32| on_blink(x,y,tick+20)!=Some(false) && (ground(x,y) || on_blink(x,y,tick+8)==Some(true));
+        if safe(f.x,f.y-60.) {}
+        else if let Some(x)=[f.x-105.,f.x+105.].into_iter().find(|&x|safe(x,f.y)) { target=x; }
+        else if safe(f.x,f.y+60.) { retreat=true; }
+    }
     if here!=Some(false) && !ground(f.x,f.y-55.) {
         let land=path_at(f.y-95.);
         let gap=on_blink(f.x,f.y-55.,tick).is_none();
-        if on_blink(f.x,f.y-55.,tick+22)==Some(false) { wait=true; }
+        if on_blink(f.x,f.y-55.,tick+22)==Some(false) {
+            // In a field of tiles: step sideways to a column whose next tile stays up, else wait.
+            let good=|x:f32| on_blink(x,f.y-55.,tick+22)==Some(true) && on_blink(x,f.y-55.,tick+40)==Some(true) && on_blink(x,f.y,tick+15)!=Some(false);
+            if let Some(x)=[f.x-105.,f.x+105.].into_iter().find(|&x|good(x)) { target=x; } else { wait=true; }
+        }
         // Across a real gap, only jump onto a tile that will still be up when you land.
         if gap && [12,22,32,55].iter().any(|&dt|on_blink(land[0],f.y-95.,tick+dt)==Some(false)) { wait=true; }
     }
@@ -466,14 +495,22 @@ pub fn steer(f:&Fighter, tick:u32, gates:&[Gate])->([f32;2],bool,bool){
     // Jump across gaps: the floor ends just ahead and there is somewhere to land.
     let land=path_at(f.y-105.);
     // Once in the air, keep going: waiting mid-jump would drop you short.
-    if f.air>0 { wait=false; }
-    let mut direction=unit((target-f.x)*0.03,if wait{0.}else{-1.});
+    if f.air>0 { wait=false; retreat=false; }
+    let mut direction=unit((target-f.x)*0.03,if retreat{1.} else if wait{0.}else{-1.});
     // Look where you are actually heading (also sideways): if the floor ends there, line up and jump.
     let ahead=[f.x+direction[0]*30.,f.y+direction[1]*30.];
-    if f.air==0 && ground(f.x,f.y) && !ground(ahead[0],ahead[1]) {
+    if escaping {
+        // Getting off a dropping tile beats every other rule.
+    } else if f.air==0 && ground(f.x,f.y) && !ground(ahead[0],ahead[1]) && ground(f.x,f.y-28.) {
+        // The edge is beside you, not in front: walk on to the front edge first.
+        direction=[0.,-1.];
+    } else if f.air==0 && ground(f.x,f.y) && !ground(ahead[0],ahead[1]) {
         let landing=ground(f.x+direction[0]*105.,f.y+direction[1]*105.) || ground(land[0],f.y-105.);
         let blink_down=on_blink(land[0],f.y-105.,tick).is_none() && gates.iter().any(|g|g.kind=="blink" && (land[0]-g.x).abs()<=g.span+9. && (f.y-105.-g.z).abs()<=g.span+9.);
-        if landing && !wait { jump=true; }
+        if landing && !wait { jump=true;
+            // Aim the jump straight at where you want to land.
+            direction=unit(land[0]-f.x,-105.);
+        }
         else if blink_down || wait {
             // The tile over there is down right now: stop at the edge and wait for it.
             direction=[0.,0.]; jump=false;
@@ -485,7 +522,9 @@ pub fn steer(f:&Fighter, tick:u32, gates:&[Gate])->([f32;2],bool,bool){
             if !ground(f.x+direction[0]*30.,f.y+direction[1]*30.) { jump=true; }
         }
     }
-    for v in &mut direction {*v*=if wait{0.5}else{0.61+0.042*(f.slot%6) as f32};}
+    // Bots jog a bit slower than a player, but jump at full speed (or they fall short).
+    let pace=if jump || f.air>0 {1.} else if wait {0.5} else {0.61+0.042*(f.slot%6) as f32};
+    for v in &mut direction {*v*=pace;}
     (direction,false,jump && f.air==0)
 }
 impl Match{
@@ -514,10 +553,14 @@ impl Match{
                 }
             }
             collide(f,&self.gates);
-            if f.air==0 {
+            if f.air==0 && f.elevation<0. {
+                // Falling into the lava: walking won't save you any more, only a jump does.
+                if f.grace>0 { f.grace-=1; f.elevation-=3.+(FALL_TICKS-f.grace.min(FALL_TICKS)) as f32*0.9; }
+                else { f.elevation=0.; restore(f); }
+            } else if f.air==0 {
                 if ground_at(f.x,f.y,self.tick,&self.gates){
                     // A few ticks of "coyote time" after the edge, so a late jump still counts.
-                    f.grace=if f.bot{3}else{6};
+                    f.grace=3;
                     f.rescue=!f.bot; f.elevation=0.;
                     for (i,&c) in l.checkpoints.iter().enumerate(){ if f.y<=c {f.checkpoint=f.checkpoint.max(i as i32);} }
                     // Conveyor belts carry whoever stands on them.
@@ -525,11 +568,11 @@ impl Match{
                         if (f.x-g.x).abs()<=g.span && (f.y-g.z).abs()<=g.height { f.x+=g.accel; f.y+=g.speed; }
                     }
                 }else if f.grace>0{
+                    // A few ticks of coyote time at the edge.
                     f.grace-=1;
-                    // Falling: you sink towards the lava; jump now and you are saved.
-                    if f.elevation<0. || f.grace<FALL_TICKS { f.elevation-=3.+(FALL_TICKS-f.grace.min(FALL_TICKS)) as f32*0.9; }
                 }else if f.rescue{
-                    f.rescue=false; f.grace=FALL_TICKS;
+                    // Off the edge: you start sinking; a jump in the next ~0.5 s saves you.
+                    f.rescue=false; f.grace=FALL_TICKS; f.elevation=-2.;
                 }else{ f.elevation=0.; restore(f); }
             } else if f.elevation<0. {
                 // A rescue jump lifts you back up to floor level.
@@ -558,7 +601,8 @@ mod tests {
         for &c in &l.checkpoints{ let p=path_at(c); assert!(ground(p[0],c),"checkpoint {c}"); }
         // Every gap along the bot route is short enough to jump (< 90 units).
         let mut y=120.;let mut gap=0.;
-        while y>l.finish-200.{ let p=path_at(y); if ground(p[0],y){gap=0.;}else{gap+=5.;assert!(gap<90.,"gap at {y}");} y-=5.; }
+        let gates=gates();
+        while y>l.finish-200.{ let p=path_at(y); if ground_at(p[0],y,0,&gates)||gates.iter().any(|g|g.kind=="blink"&&(p[0]-g.x).abs()<=g.span&&(y-g.z).abs()<=g.span){gap=0.;}else{gap+=5.;assert!(gap<90.,"gap at {y}");} y-=5.; }
         assert!(l.walls.len()>10 && l.gates.len()>20);
     }
     #[test]
@@ -656,7 +700,7 @@ mod tests {
         use_track(0);
         let mut g=Match::race(4);g.starts_in=0;
         // Run off the start pad's side edge, then jump while sinking.
-        let f=human(&mut g);f.x=0.;f.y=-332.;f.grace=0;f.air=0;f.rescue=true;f.checkpoint=0;
+        let f=human(&mut g);f.x=0.;f.y=-352.;f.grace=0;f.air=0;f.rescue=true;f.checkpoint=0;
         for _ in 0..3{g.step();}
         assert!(g.fighters[0].elevation<0.,"sinking");
         let y=g.fighters[0].y;
@@ -666,7 +710,7 @@ mod tests {
     }
     #[test]
     fn long_tracks_need_jumps_and_take_a_minute(){
-        for t in 1..TRACKS{
+        for t in 0..TRACKS{
             use_track(t);
             let l=layout();
             // At running speed (5.45 a tick) the straight distance alone is ~45 s or more.
@@ -743,6 +787,16 @@ impl B{
 }
 pub const HURDLE_H:f32=20.;
 
+/// Spinning-sweeper island with hurdles in front of and behind the beam; returns the bottom edge.
+fn sweep_island(b:&mut B,y:f32)->f32{
+    let len=640.;
+    b.cp(y-25.);
+    b.rect(0.,y-len/2.,500.,len,BLUE);
+    b.spinner(0.,y-len/2.,-0.036,290.,false);
+    b.hurdle(0.,y-90.,250.); b.hurdle(0.,y-len+90.,250.);
+    b.path(0.,y-15.,60.);b.path(0.,y-len+15.,60.);
+    y-len
+}
 /// Stepping stones zig-zagging over the lava; returns the bottom edge.
 fn stones_run(b:&mut B,y:f32,n:usize,w:f32,d:f32,gap:f32,swing:f32,side_belt:f32)->f32{
     let mut top=y;
@@ -751,13 +805,17 @@ fn stones_run(b:&mut B,y:f32,n:usize,w:f32,d:f32,gap:f32,swing:f32,side_belt:f32
         let cy=top-d/2.;
         b.stone(x,cy,w,d,k%2==1);
         if side_belt!=0. && k%2==1 { b.belt(x,cy,w/2.-6.,d/2.-4.,if x>0.{side_belt}else{-side_belt},0.); }
-        b.path(x,cy+d/2.-10.,10.);b.path(x,cy-d/2.+10.,10.);
+        // Bots cross at the inner corners (the middle lane is lava).
+        let inner=if x>0.{x-w/2.+20.}else{x+w/2.-20.};
+        b.path(inner,cy+d/2.-10.,8.);b.path(inner,cy-d/2.+8.,8.);
         top=cy-d/2.-gap;
     }
     top+gap
 }
 /// Blinking stones that come up one after another; returns the bottom edge.
 fn blink_run(b:&mut B,y:f32,n:usize,period:f32,lag:f32,gap:f32,swing:f32)->f32{
+    // Respawn on the floor just before the staircase, not a whole section back.
+    b.cp(y+GAP+25.);
     let mut top=y;
     for k in 0..n{
         let x=if k%2==0{-swing}else{swing};
@@ -793,7 +851,7 @@ fn belts()->Layout{
     y-=len+GAP;
     // 2. Stones with side belts.
     b.cp(y-40.);
-    y=stones_run(&mut b,y,7,150.,95.,52.,55.,1.1)-GAP;
+    y=stones_run(&mut b,y,7,130.,95.,52.,95.,1.1)-GAP;
     // 3. Corridor of sliding walls over a backward belt, with two hurdles.
     let len=1000.;
     b.hall(y,len,190.); b.belt(0.,y-len/2.,184.,len/2.-10.,0.,1.3);
@@ -805,7 +863,8 @@ fn belts()->Layout{
     // 4. Open platform with a big sweeper; edge belts pull you towards the lava.
     let len=620.;
     b.rect(0.,y-len/2.,560.,len,BLUE);
-    b.spinner(0.,y-len/2.,0.032,270.,false);
+    // The beam reaches past the edges: there is no running round it.
+    b.spinner(0.,y-len/2.,0.032,300.,false);
     for s in [-1.,1.]{ b.belt(s*240.,y-len/2.,38.,len/2.-20.,s*1.2,0.); }
     b.path(0.,y-15.,60.);b.path(0.,y-len+15.,60.);
     b.cp(y-25.);
@@ -818,21 +877,25 @@ fn belts()->Layout{
     b.cp(y-25.);
     y-=len+GAP;
     // 6. Belt stones: every stone drags you back towards the gap behind it.
+    b.cp(y-40.);
     for k in 0..6 {
-        let x=if k%2==0{-50.}else{50.}; let cy=y-50.;
-        b.stone(x,cy,150.,100.,true); b.belt(x,cy,68.,44.,0.,1.6);
-        b.path(x,cy+40.,10.);b.path(x,cy-40.,10.);
+        let x=if k%2==0{-90.}else{90.}; let cy=y-50.;
+        b.stone(x,cy,130.,100.,true); b.belt(x,cy,58.,44.,0.,1.6);
+        let inner=if x>0.{x-45.}else{x+45.};
+        b.path(inner,cy+40.,8.);b.path(inner,cy-42.,8.);
         y=cy-50.-50.;
     }
     y+=50.; y-=GAP;
     // 7. Final hall: hammers over a fast forward belt, hurdles.
     let len=900.;
     b.cp(y-25.);
-    b.rect(0.,y-len/2.,320.,len,BLUE); b.belt(0.,y-len/2.,150.,len/2.-10.,0.,-1.4);
+    b.rect(0.,y-len/2.,320.,len,BLUE); b.sides(y-len/2.,len,160.); b.belt(0.,y-len/2.,150.,len/2.-10.,0.,-1.4);
     for (k,z) in [y-200.,y-430.,y-660.].into_iter().enumerate(){ b.gate("hammer",0.,z,0.048+k as f32*0.006,HAMMER_ARM,1.05,k as f32*2.,0.); }
     for z in [y-320.,y-550.,y-790.] { b.hurdle(0.,z,150.); }
     b.path(0.,y-15.,50.);b.path(0.,y-len+15.,50.);
-    y-=len+40.;
+    y-=len+GAP;
+    y=sweep_island(&mut b,y)-GAP;
+    y=blink_run(&mut b,y,5,160.,40.,55.,60.)-40.;
     b.finale(y);
     b.l
 }
@@ -846,9 +909,9 @@ fn blinks()->Layout{
     b.hall(y,len,200.);
     for z in [y-150.,y-300.] { b.hurdle(0.,z,194.); }
     b.path(0.,y-15.,60.);b.path(0.,y-len+15.,60.);
+    b.cp(y-len+25.);
     y-=len+50.;
     // 2. Blinking field.
-    b.cp(-200.);
     y=blink_field(&mut b,y,8,3,150.)-GAP;
     // 3. Hammer platform.
     let len=560.;
@@ -866,10 +929,9 @@ fn blinks()->Layout{
     b.path(0.,y-15.,60.);b.path(0.,y-len+15.,60.);
     b.cp(y-25.);
     y-=len+GAP;
-    // 6. Wider blinking field with sliding walls over it.
-    let top=y;
-    y=blink_field(&mut b,y,6,4,140.);
-    b.slider(0.,top-160.,60.,60.,0.045,0.); b.slider(0.,top-420.,60.,60.,-0.05,1.);
+    // 6. Wider, faster blinking field.
+    b.cp(y+GAP+25.);
+    y=blink_field(&mut b,y,6,4,130.);
     y-=GAP;
     // 7. Zig-zag beam (narrow, no rails).
     b.cp(y-25.);
@@ -905,7 +967,7 @@ fn pushers()->Layout{
     y-=len+GAP;
     // Stones.
     b.cp(y-40.);
-    y=stones_run(&mut b,y,6,140.,95.,55.,60.,0.)-GAP;
+    y=stones_run(&mut b,y,6,130.,95.,55.,95.,0.)-GAP;
     // Puncher hall.
     let len=820.;
     b.cp(y-25.);
@@ -937,7 +999,9 @@ fn pushers()->Layout{
     b.rect(0.,y-len/2.,280.,len,BLUE);
     for (k,z) in [y-180.,y-380.,y-580.,y-760.].into_iter().enumerate(){ b.gate("hammer",0.,z,0.046+k as f32*0.005,HAMMER_ARM,1.05,k as f32*1.9,0.); }
     b.path(0.,y-15.,50.);b.path(0.,y-len+15.,50.);
-    y-=len+40.;
+    y-=len+GAP;
+    y=sweep_island(&mut b,y)-GAP;
+    y=blink_run(&mut b,y,5,160.,40.,55.,60.)-40.;
     b.finale(y);
     b.l
 }
@@ -952,9 +1016,9 @@ fn chaos()->Layout{
     b.belt(-190.,y-len/2.,60.,len/2.-20.,0.,2.0); b.belt(190.,y-len/2.,60.,len/2.-20.,0.,2.0);
     b.hurdle(0.,y-110.,254.); b.hurdle(0.,y-540.,254.);
     b.path(0.,y-15.,50.);b.path(0.,y-len+15.,50.);
+    b.cp(y-len+25.);
     y-=len+GAP;
     // Blinking bridge, two columns.
-    b.cp(-200.);
     for row in 0..6 { for (c,x) in [-55.,55.].into_iter().enumerate(){
         b.blink(x,y-50.-row as f32*150.,50.,130.,((row*41+c*60)%130) as f32);
     }}
@@ -970,7 +1034,7 @@ fn chaos()->Layout{
     y-=len+GAP;
     // Stones with side belts.
     b.cp(y-40.);
-    y=stones_run(&mut b,y,6,140.,95.,55.,60.,1.2)-GAP;
+    y=stones_run(&mut b,y,6,130.,95.,55.,95.,1.2)-GAP;
     // Sliding walls and hurdles.
     let len=900.;
     b.cp(y-25.);
@@ -998,7 +1062,9 @@ fn chaos()->Layout{
     b.gate("bumper",0.,y-170.,0.036,70.,BUMPER_R,0.,0.);
     b.slider(0.,y-360.,70.,60.,0.058,0.); b.slider(0.,y-520.,70.,60.,-0.062,1.2);
     b.path(0.,y-15.,100.);b.path(0.,y-len+15.,100.);
-    y-=len+40.;
+    y-=len+GAP;
+    y=sweep_island(&mut b,y)-GAP;
+    y=blink_run(&mut b,y,5,160.,40.,55.,60.)-40.;
     b.finale(y);
     b.l
 }
@@ -1007,8 +1073,12 @@ mod debug_tracks {
     use super::*;
     #[test] #[ignore]
     fn trace(){
-        for t in [2usize] { eprintln!("TRACK {t}");
+        for t in [2usize,4] { eprintln!("TRACK {t}");
         let mut g=Match::race_on(8,t);
-        for k in 0..3000 { g.step(); if k%15==0 && k>900 && k<1500 { let f=&g.fighters[g.fighters.len()-1]; eprintln!("{k} x{:.0} y{:.0} air{} hit{} cp{} el{:.0}",f.x,f.y,f.air,f.hit_flash,f.checkpoint,f.elevation); } } }
+        let mut prev:Vec<(f32,f32,u8)>=vec![];
+        for k in 0..3000 { g.step();
+            for (i,f) in g.fighters.iter().enumerate(){ if let Some(p)=prev.get(i){ if f.shield==60 && p.2!=60 { eprintln!("{k} bot{i} died at x{:.0} y{:.0} el{:.0}",p.0,p.1,f.elevation); } } }
+            prev=g.fighters.iter().map(|f|(f.x,f.y,f.shield)).collect();
+        } }
     }
 }

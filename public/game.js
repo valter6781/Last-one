@@ -50,8 +50,19 @@ for(const [key,name] of Object.entries(flags))country.add(new Option(name,key));
 const defaultNick="Игрок"+Math.floor(1000+Math.random()*9000);
 nickname.value=localStorage.getItem("last-one-nick")||defaultNick;
 country.value=localStorage.getItem("last-one-country")||"XX";
+// Same rule as the server: no swear words or fake staff names (look-alike letters don't help).
+function rudeName(name){
+  const map={a:"а",b:"в",c:"с",e:"е",h:"н",k:"к",m:"м",o:"о",0:"о",p:"р",t:"т",x:"х",y:"у",3:"з",u:"и",6:"б",ё:"е"};
+  const low=name.toLowerCase();
+  const plain=[...low].filter(c=>/[\p{L}\p{N}]/u.test(c)).map(c=>map[c]||c).join("");
+  const latin=[...low].filter(c=>/[a-z0-9]/.test(c)).map(c=>({0:"o",1:"i",3:"e",4:"a",5:"s"})[c]||c).join("");
+  const ru=["хуй","хуе","хуё","хуя","пизд","пезд","еба","ебл","ебу","ебн","бля","сука","суки","мудак","мудил","пидор","пидар","гандон","шлюх","залуп","дроч","админ","модер","поддержк","разработ"];
+  const en=["fuck","fuk","shit","bitch","cunt","dick","pussy","nigg","fag","whore","slut","admin","moderator","support"];
+  return ru.some(w=>plain.includes(w))||en.some(w=>latin.includes(w));
+}
 function profile(){
-  const name=nickname.value.replace(/[^\p{L}\p{N} _-]/gu,"").replace(/\s+/g," ").trimStart().slice(0,12).trim()||defaultNick;
+  let name=nickname.value.replace(/[^\p{L}\p{N} _-]/gu,"").replace(/\s+/g," ").trimStart().slice(0,12).trim()||defaultNick;
+  if(rudeName(name)) name=defaultNick;
   const flag=country.value||"XX";
   byId("my-flag").className="flag "+flag;
   localStorage.setItem("last-one-nick",name);
@@ -60,7 +71,7 @@ function profile(){
 }
 let identity=profile();
 nickname.addEventListener("input",()=>{identity=profile()});
-nickname.addEventListener("change",()=>{nickname.value=identity.name;});
+nickname.addEventListener("change",()=>{if(rudeName(nickname.value))toast("Такой ник нельзя",true);nickname.value=identity.name;});
 country.addEventListener("change",()=>{identity=profile();country.blur();});
 const params = new URLSearchParams(location.search);
 // Telegram Mini App: full screen, landscape, no swipe-to-close, and rooms from ?startapp=.
@@ -101,7 +112,7 @@ if (tg) {
     if (race === "race") params.set("mode", "race");
   }
 }
-mode.value=params.get("mode")==="race"?"race":"survive";
+mode.value=params.get("mode")==="race"?"race":params.get("mode")==="survive"?"survive":(()=>{try{return localStorage.getItem("last-one-mode")==="race"?"race":"survive";}catch{return "survive";}})();
 const track=byId("track");
 try{const t=localStorage.getItem("last-one-track");if(t!==null&&track.querySelector(`option[value="${t}"]`))track.value=t;}catch{}
 track.addEventListener("change",()=>{try{localStorage.setItem("last-one-track",track.value);}catch{}});
@@ -113,7 +124,7 @@ function selectMode(){
   track.hidden=!race;
   document.querySelector(".mode").classList.toggle("race",race);
 }
-mode.addEventListener("change",selectMode);
+mode.addEventListener("change",()=>{try{localStorage.setItem("last-one-mode",mode.value);}catch{}selectMode();});
 selectMode();
 const initialRoom = /^[a-zA-Z0-9-]{1,24}$/.test(params.get("room") || "") ?
   params.get("room") : "pub"; // "Играть" joins the shared public room with real players
@@ -130,7 +141,7 @@ let previous;
 let receivedAt = 0;
 let skillCount=0;
 let startCount=0;
-let mapChoice=0;
+let mapChoice=0, pendingMap=0;
 let pushCount = 0;
 let jumpCount = 0;
 let dashCount = 0;
@@ -423,9 +434,12 @@ function sounds(data,me,was,prev){
   const s=data.starts_in>0?Math.ceil(data.starts_in/30):0;
   if(s!==lastBeep){ if(s>0&&s<=3) sfx.play("beep"); else if(s===0&&lastBeep>0) sfx.play("go"); lastBeep=s; }
   if(!me||!was) return;
-  if((was.air||0)>0 && !(me.air>0) && me.alive) sfx.play("land");
+  const respawned=data.race && !(was.shield>0) && me.shield>=55;
+  if((was.air||0)>0 && !(me.air>0) && me.alive && !respawned) sfx.play("land");
   if(!(was.hit_flash>0) && me.hit_flash>0 && !(me.shield>0)) sfx.play("hit");
-  if(data.race && !(was.shield>0) && me.shield>=55) sfx.play("respawn");
+  // Race: sinking into the lava, then the respawn chime.
+  if(data.race && !((was.elevation||0)<0) && (me.elevation||0)<0) sfx.play("drop");
+  if(respawned) sfx.play("respawn");
   if((me.layer||0)>(was.layer||0)) sfx.play("drop");
   if(was.alive && !me.alive && !data.over) sfx.play("lava");
   if(!was.place && me.place) sfx.play("finish");
@@ -459,13 +473,17 @@ function results(data){
   if(data.race) list.sort((a,b)=>(a.place||99)-(b.place||99) || a.y-b.y);
   else list.sort((a,b)=>(b.id===data.winner)-(a.id===data.winner) || (b.alive-a.alive) || (deaths.get(b.id)??1e9)-(deaths.get(a.id)??1e9));
   const mine=list.findIndex(f=>f.id===you)+1;
-  byId("results-title").textContent=data.winner===you?"🏆 Победа!":mine?("Место "+mine+" из "+list.length):"Раунд окончен";
+  const meF=data.fighters.find(f=>f.id===you);
+  byId("results-title").textContent=data.winner===you?"🏆 Победа!":data.race&&meF&&!meF.place?"Не финишировал":mine?("Место "+mine+" из "+list.length):"Раунд окончен";
+  clearTimeout(results.timer); results.timer=setTimeout(()=>{resultsBox.hidden=true;},9000);
   const ol=byId("results-list");ol.replaceChildren();
-  list.slice(0,8).forEach((f,i)=>{
+  const top=list.slice(0,8);
+  if(mine>8) top[7]=list[mine-1];
+  top.forEach((f,j)=>{ const i=list.indexOf(f);
     const li=document.createElement("li");if(f.id===you)li.className="me";
     const flag=document.createElement("i");flag.className="flag "+(f.flag||"XX");
     const name=document.createElement("span");name.textContent=f.name||"Игрок";
-    const tag=document.createElement("b");tag.textContent=i===0&&(data.winner===f.id||f.place===1)?"🏆":(i+1)+"";
+    const tag=document.createElement("b");tag.textContent=i===0&&(data.winner===f.id||f.place===1)?"🏆":data.race&&!f.place?"—":(i+1)+"";
     li.append(tag,flag,name);ol.append(li);
   });
   const reward=byId("results-reward");reward.textContent="";
@@ -519,11 +537,13 @@ async function shareInvite(button){
 byId("friends-share").addEventListener("click",e=>shareInvite(e.currentTarget));
 byId("friends-start").addEventListener("click",()=>{startCount++;sendInput();});
 byId("friends-leave").addEventListener("click",()=>{leaving=true;socket?.close();});
-document.querySelectorAll("#map-pick [data-map]").forEach(b=>b.addEventListener("click",()=>{mapChoice=Number(b.dataset.map);if(mapChoice>=2)mapChoice=Math.max(2,Math.min(6,mapChoice===2&&b.closest("#track-pick")===null?2+(Number(track.value)||0):mapChoice));sendInput();}));
+document.querySelectorAll("#map-pick [data-map]").forEach(b=>b.addEventListener("click",()=>{mapChoice=Number(b.dataset.map);if(mapChoice>=2 && !b.closest("#track-pick"))mapChoice=2+(latest?.track||0);sendInput();}));
 // "Друзья" in the menu opens a private room right away; the host presses Start when everyone is in.
 byId("invite").addEventListener("click", () => {
   if(socket && socket.readyState < WebSocket.CLOSING) return;
   if(!isFriends()) room="f-"+randomCode();
+  // Open the room on the map chosen in the menu (race + track, or the three floors).
+  pendingMap=mode.value==="race"?2+(Number(track.value)||0):1;
   // Keep the room in the address, so a reload brings the host back into it.
   try{const u=new URL(location.href);u.searchParams.set("room",room);u.searchParams.set("size",capacity.value);history.replaceState(null,"",u);}catch{}
   byId("lobby").requestSubmit();
@@ -652,6 +672,7 @@ byId("lobby").addEventListener("submit", event => {
     countdown.hidden = true;
     roundHud.hidden = true;
     byId("friends-panel").hidden = true;
+    pendingMap=0;
     if(isFriends() && leaving){ room="pub"; try{const u=new URL(location.href);u.searchParams.delete("room");history.replaceState(null,"",u);}catch{} }
     showFighter(skin);
     push.disabled = jump.disabled = dash.disabled = true;
@@ -685,6 +706,8 @@ function updateFriends(data){
   seenFriends=count;
   if(!open)return;
   const host=data.host===you && !gathering;
+  // The host just opened the room from the menu: switch it to the map picked there.
+  if(host && data.lobby && pendingMap){ mapChoice=pendingMap; pendingMap=0; sendInput(); }
   const list=byId("friends-list");
   const people=data.fighters.filter(f=>!f.bot).sort((a,b)=>Number(b.id===data.host)-Number(a.id===data.host)||a.id-b.id);
   const names=people.map(f=>f.name);
@@ -837,7 +860,7 @@ netWarning.id="net-warning";netWarning.hidden=true;netWarning.textContent="📶 
 document.body.append(netWarning);
 function draw(now) {
   // No snapshots for 1.5 s, or no answer to our pings for 5 s: the connection is stuck.
-  netWarning.hidden=!(latest && document.body.classList.contains("in-match") && (now-receivedAt>1500 || (socket?.readyState===WebSocket.OPEN && now-lastPong>5000)));
+  netWarning.hidden=!(latest && document.body.classList.contains("in-match") && byId("results").hidden && (now-receivedAt>1500 || (socket?.readyState===WebSocket.OPEN && now-lastPong>5000)));
   if(document.hidden || (!latest && (skinPicker.open || now-lastDraw<16))){
     requestAnimationFrame(draw);return;
   }
