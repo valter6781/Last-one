@@ -155,7 +155,7 @@ class Arena3D {
       this.scene.add(mesh);
       return {mesh,matrix:part.matrix};
     }));
-    this.hall=new ChampionHall(canvas,art.characters);
+    this.hall=new ChampionHall(canvas,art.characters,i=>art.ready?.(i)??true,i=>art.need?.(i));
     this.renderer.outputColorSpace=T.SRGBColorSpace;
     this.renderer.toneMapping=T.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure=1.10;
@@ -1073,7 +1073,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-38";
+    runtime.src="game.js?v=land-39";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

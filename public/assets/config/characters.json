@@ -120,26 +120,6 @@
       "id": "croc",
       "label": "Крокодил",
       "file": "royale/croc.glb"
-    },
-    {
-      "id": "cyberwolf",
-      "label": "Кибер-волк",
-      "file": "royale/cyberwolf.glb"
-    },
-    {
-      "id": "travelpanda",
-      "label": "Панда-путешественник",
-      "file": "royale/travelpanda.glb"
-    },
-    {
-      "id": "cyberpanther",
-      "label": "Кибер-пантера",
-      "file": "royale/cyberpanther.glb"
-    },
-    {
-      "id": "cyberkid",
-      "label": "Кибер-кид Визор",
-      "file": "royale/cyberkid.glb"
     }
   ]
 }

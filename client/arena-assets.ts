@@ -216,15 +216,30 @@ export async function loadArena(prepare:PreparePrototype,firstSkin?:string|null)
   ]);
   // Until a character's model arrives it is shown with yours; "last-one-model" says when to swap.
   const characters:LoadedModel[]=configs.map(()=>first);
+  const ready=(i:number)=>characters[i]?.config.id===configs[i].id;
+  const pending=new Map<number,Promise<void>>();
+  const failedAt=new Map<number,number>();
+  // Fetch one fighter now (the one on screen jumps the queue); failures are retried on the next ask.
+  const need=(i:number)=>{
+    if(ready(i)||!configs[i]) return Promise.resolve();
+    let job=pending.get(i);
+    if(!job && performance.now()<(failedAt.get(i)??-1e9)+4000) return Promise.resolve();
+    if(!job){
+      job=loadModel(configs[i],"character",prepare)
+        .then(model=>{characters[i]=model;window.dispatchEvent(new CustomEvent("last-one-model",{detail:i}));})
+        .catch(error=>{failedAt.set(i,performance.now());console.warn(error);})
+        .finally(()=>{pending.delete(i);});
+      pending.set(i,job);
+    }
+    return job;
+  };
   // Call once the game is up: fetch the rest, three at a time, so they never slow the start.
   const streamRest=async()=>{
-    const queue=configs.map((config,i)=>({config,i})).filter(({config,i})=>i!==firstIndex||characters[i].config.id!==config.id);
-    const worker=async()=>{for(let job=queue.shift();job;job=queue.shift()){
-      try{const model=await loadModel(job.config,"character",prepare);characters[job.i]=model;window.dispatchEvent(new CustomEvent("last-one-model",{detail:job.i}));}catch{/* keep the stand-in */}
-    }};
+    const queue=configs.map((_,i)=>i).filter(i=>!ready(i));
+    const worker=async()=>{for(let i=queue.shift();i!==undefined;i=queue.shift()) await need(i);};
     await Promise.all([worker(),worker(),worker()]);
   };
-  return {characters,portraits,streamRest,tiles,decor,wall,wallPlacement:env.wall};
+  return {characters,portraits,streamRest,need,ready,tiles,decor,wall,wallPlacement:env.wall};
 }
 
 export function cloneModel(model:LoadedModel){

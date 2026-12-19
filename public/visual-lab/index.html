@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>LAST ONE · Студия бойцов</title>
 <link rel="stylesheet" href="/visual-lab/lab.css">
+<style>.in-telegram header{padding-top:calc(env(safe-area-inset-top) + 46px)}</style>
+<script>try{if(window.parent!==window&&window.parent.Telegram)document.documentElement.classList.add("in-telegram")}catch{}</script>
 <script type="module" src="/lab.js?v=islands-12"></script>
 </head>
 <body>
@@ -13,12 +15,11 @@
 <div class="viewport"><canvas id="lab-canvas" aria-label="Трёхмерная сцена бойца и Lava Hex"></canvas></div>
 <nav aria-label="Управление визуальной сценой">
 <label>Боец <select id="lab-fighter"></select></label>
-<label>Камера <select id="lab-camera"><option value="cinematic">Cinematic</option><option value="gameplay">Gameplay</option><option value="close">Close-up</option></select></label>
-<label>Анимация <select id="lab-motion"><option value="idle">Idle</option><option value="run">Run</option><option value="jump">Jump</option><option value="push">Push</option><option value="dash">Dash</option><option value="fall">Fall</option><option value="victory">Victory</option></select></label>
-<label>Графика <select id="lab-quality"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select></label>
+<label>Камера <select id="lab-camera"><option value="cinematic">Кино</option><option value="gameplay">Как в игре</option><option value="close">Крупно</option></select></label>
+<label>Анимация <select id="lab-motion"><option value="idle">Стоит</option><option value="run">Бег</option><option value="jump">Прыжок</option><option value="push">Толчок</option><option value="dash">Нырок</option><option value="fall">Падение</option><option value="victory">Победа</option></select></label>
+<label>Графика <select id="lab-quality"><option value="low">Низкая</option><option value="medium" selected>Средняя</option><option value="high">Высокая</option></select></label>
 <button id="lab-tile" type="button">Разрушить плитку</button>
 <button id="lab-capture" type="button">Сохранить кадр</button>
-<a href="/art/prototype.jpg" target="_blank" rel="noopener">Прототип арены</a>
 </nav>
 </main>
 </body>

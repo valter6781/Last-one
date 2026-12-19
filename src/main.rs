@@ -395,7 +395,7 @@ fn tenth<S: serde::Serializer>(v: &f32, s: S) -> Result<S::Ok, S::Error> { s.ser
 
 const NAMES: [&str;20] = ["Nova","Boba","LuckyCat","Mochi","Sky","Rin","Satoshi","Echo","Zika","Tobi","Fox","Nyx","Milo","Juno","Storm","Niko","Kira","DeGen","Pixel","Luna"];
 const FLAGS: [&str;12] = ["UA","PL","JP","DE","FR","IT","NL","CA","US","GB","BR","ES"];
-const SKINS: u8 = 27;
+const SKINS: u8 = 23;
 fn nickname(input: &str) -> String {
     // Letters, digits, _ - and single spaces (Telegram names often have them).
     let mut result=String::new();

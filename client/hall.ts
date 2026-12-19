@@ -13,11 +13,12 @@ export class ChampionHall {
   private hero=new T.Group();
   private action?:ReturnType<typeof makeActions>;
   private current=-1;
+  private shown?:LoadedModel;
   private switched=0;
   private drag?:number;
   private yaw=-.25;
   private shadow:T.Mesh;
-  constructor(private canvas:HTMLCanvasElement, private cast:LoadedModel[]){
+  constructor(private canvas:HTMLCanvasElement, private cast:LoadedModel[], private ready:(i:number)=>boolean=()=>true, private need:(i:number)=>unknown=()=>{}){
     const sun=new T.DirectionalLight(0xffe3c2,2.38);
     sun.position.set(-5,7,4);
     const rim=new T.DirectionalLight(0x94dbff,5.1);
@@ -46,15 +47,23 @@ export class ChampionHall {
     stage.onlostpointercapture=()=>{this.drag=undefined;};
   }
   draw(renderer:T.WebGLRenderer,index:number,time:number,dt:number,finish=false){
-    if(this.current!==index || this.celebrating!==finish){
+    // Never show another fighter under this one's name: wait (with a spinner) for the real model.
+    const loaded=this.ready(index);
+    document.getElementById("hero-loading")?.classList.toggle("on",!loaded);
+    if(!loaded) this.need(index);
+    const asset=loaded?this.cast[index]:undefined;
+    if(this.current!==index || this.celebrating!==finish || this.shown!==asset){
       this.celebrating=finish;
       this.action?.mixer.stopAllAction();
+      this.action=undefined;
       this.hero.clear();
-      const asset=this.cast[index];
-      const obj=cloneModel(asset);
-      this.hero.add(obj);
-      this.action=makeActions(asset,obj);
-      (finish?this.action?.actions.victory:this.action?.actions.idle)?.play();
+      this.shown=asset;
+      if(asset){
+        const obj=cloneModel(asset);
+        this.hero.add(obj);
+        this.action=makeActions(asset,obj);
+        (finish?this.action?.actions.victory:this.action?.actions.idle)?.play();
+      }
       this.current=index;
       this.switched=time;
       this.yaw=-.32;
