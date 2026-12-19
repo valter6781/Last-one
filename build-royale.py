@@ -300,6 +300,12 @@ if hero in ['hoodie','ninja','panda','cat','dino','bunny']:
                 out.append(tuple(x*(1-u)+y*u for x,y in zip(a,b)))
         return out+[rows[-1]]
     rings=[hood(*row,taper) for row in smooth(smooth(shell))]
+    _hood_pts=np.array([q for r_ in [hood(*row,taper) for row in smooth(smooth(smooth(shell)))] for q in r_])
+    def crown_y(x,z):
+        # Height of the outer hood surface above (x,z): used to seat ears, horns and eyes on the cowl.
+        d=(_hood_pts[:,0]-x)**2+((_hood_pts[:,2]-z)*.5)**2
+        near=_hood_pts[d<np.sort(d)[6]+1e-9]
+        return float(near[:,1].max())
     surface('hood',head,rings,white if hero=='cat' else coat,reverse=True)
     piping=tuple((a+b)/2 for a,b in zip(shell[3],shell[4]))
     line(head,hood(*piping,taper),.0022,'efd8f3' if hero=='cat' else coat,True)
@@ -364,7 +370,7 @@ elif hero in ['panda','cat','dino','pirate','bunny']:
             oval(head,(x,y,z),(sx,sy,.08),hair,.8,t)
         oval(head,(-.12,.215,.215),(.035,.075,.03),'2f8dff',.8,.4)
         # Goggles pushed up on the forehead.
-        line(head,[(-.26,.29,-.05),(-.25,.3,.1),(-.18,.31,.21),(0,.32,.25),(.18,.31,.21),(.25,.3,.1),(.26,.29,-.05)],.013,'1c2233')
+        line(head,[(.215*math.sin(a),.30+.02*math.cos(a),.03+.235*math.cos(a)) for a in np.linspace(0,2*np.pi,40,endpoint=False)],.013,'1c2233',True)
         if cyberkid:
             # Visor pulled down over the eyes, glowing cyan.
             oval(head,(0,.105,.255),(.215,.06,.05),'1c2233m',.8)
@@ -496,7 +502,8 @@ elif hero in ['panda','cat','dino','pirate','bunny']:
             oval(head,(0,.305,.225),(.15,.022,.085),'ffb43c',.66)
             for x,t in [(-.04,.5),(0,0),(.045,-.5)]:
                 oval(head,(x,.46,.0),(.03,.075,.03),coat,.8,t)
-            line(head,[(-.31,.15,.02),(-.28,.33,.0),(-.16,.44,-.02),(0,.47,-.03),(.16,.44,-.02),(.28,.33,.0),(.31,.15,.02)],.018,'1c1e26')
+            # Headband hugging the hood from one ear cup to the other.
+            line(head,[(.337*math.cos(t)*(1-taper*math.sin(t)),.129+.302*math.sin(t),-.01) for t in np.linspace(.22,math.pi-.22,25)],.018,'1c1e26')
         else:
           oval(head,(0,.291,.173),(.185,.052,.067),'ff8a1e' if dragon else '6ddb36',.71)
         for side,arm,leg in zip(sides,arms,legs):
@@ -821,25 +828,25 @@ elif hero=='dino' and animal:
     kind=animal['tail']
     if kind in ('thin','long','tuft','ringed','thick','bushy'):
         w={'thin':.02,'long':.022,'tuft':.016,'ringed':.04,'thick':.045,'bushy':.065}[kind]
-        pts=[(0,.091,-.165),(.02,.07,-.26),(.06,.06,-.31),(.11,.08,-.36),(.15,.12,-.39)]
+        pts=[(0,.093,-.125),(0,.091,-.165),(.02,.07,-.26),(.06,.06,-.31),(.11,.08,-.36),(.15,.12,-.39)]
         if kind=='long': pts+= [(.18,.18,-.41),(.19,.24,-.40)]
         tube('tail',spine,pts,w,w,animal['coat'])
         tip=pts[-1]
         if kind=='ringed':
-            for q in pts[1:4]: oval(spine,q,(w*1.15,w*1.15,w*1.15),'f2d6c0',.8)
+            for q in pts[2:5]: oval(spine,q,(w*1.15,w*1.15,w*1.15),'f2d6c0',.8)
         if kind=='tuft': oval(spine,tip,(.035,.045,.035),'2a1418',.8)
         if kind=='bushy':
             oval(spine,tip,(.08,.09,.08),animal['edge'],.8)
             oval(spine,(tip[0]+.02,tip[1]+.05,tip[2]-.02),(.05,.06,.05),animal['belly'],.8)
         if animal.get('spikes'):
-            for q in pts[:4]: oval(spine,(q[0],q[1]+w,q[2]),(.012,.026,.02),animal['edge'],.7)
+            for q in pts[1:5]: oval(spine,(q[0],q[1]+w,q[2]),(.012,.026,.02),animal['edge'],.7)
     elif kind=='rattle':
         # A long tail curling up behind, ending in a beige rattle.
-        pts=[(0,.091,-.165),(.03,.06,-.26),(.09,.05,-.32),(.16,.07,-.33),(.2,.12,-.29),(.2,.18,-.24)]
+        pts=[(0,.093,-.125),(0,.091,-.165),(.03,.06,-.26),(.09,.05,-.32),(.16,.07,-.33),(.2,.12,-.29),(.2,.18,-.24)]
         tube('tail',spine,pts,.026,.026,animal['coat'])
         for k,q in enumerate([(.2,.2,-.23),(.198,.225,-.222),(.195,.248,-.215)]):
             oval(spine,q,(.03-k*.004,.016,.03-k*.004),'e8d3a0',.8)
-        for q in pts[1:5]: oval(spine,(q[0],q[1]+.022,q[2]),(.016,.008,.02),animal['edge'],.8)
+        for q in pts[2:6]: oval(spine,(q[0],q[1]+.022,q[2]),(.016,.008,.02),animal['edge'],.8)
     elif kind=='fluke':
         tube('tail',spine,[(0,.091,-.165),(0,.08,-.24),(0,.1,-.3)],.035,.03,animal['coat'])
         for s_ in sides: oval(spine,(s_*.05,.11,-.32),(.06,.015,.035),animal['coat'],.8,s_*.3)
@@ -938,11 +945,12 @@ def crown(cy):
 if dragon:
     # Gold horns, goggles on the brow, wings, a flaming tail tip and a black vest with orange trim.
     for side in sides:
-        loft(head,[(.42,.05,.05,side*.15,.02),(.5,.032,.032,side*.2,0.),(.58,.006,.006,side*.25,-.03)],'d8a24a')
-        oval(head,(side*.15,.42,.02),(.05,.03,.05),'d8a24a',.7)
+        base=crown_y(side*.15,.02)
+        loft(head,[(crown_y(side*.2,.02)-.03,.052,.052,side*.148,.02),(base+.03,.05,.05,side*.15,.02),(base+.11,.032,.032,side*.2,0.),(base+.19,.006,.006,side*.25,-.03)],'d8a24a')
+        oval(head,(side*.15,base+.004,.02),(.058,.03,.058),'d8a24a',.7)
         oval(head,(side*.15,.40,.14),(.055,.042,.03),'2b2b33m',.7)
         oval(head,(side*.15,.40,.16),(.045,.032,.02),'ff9a3ag',.7)
-        oval(head,(side*.13,.44,.0),(.012,.03,.012),'ff8a1e',.7)
+        oval(head,(side*.13,crown_y(side*.13,0)+.012,.0),(.012,.03,.012),'ff8a1e',.7)
         # Wing: bony arm and an orange membrane behind the shoulders.
         wing=[(side*.05,.25),(side*.22,.4),(side*.44,.42),(side*.4,.27),(side*.33,.17),(side*.2,.12),(side*.07,.14)]
         patch(spine,wing,-.19,'ff7a3c',.008)
@@ -974,15 +982,18 @@ if animal:
     for side in sides:
         if ears=='point' and A.get('snout')=='wolf':
             # Big tall wolf ears with light inner fur.
-            loft(head,[(.36,.1,.06,side*.17,.0),(.48,.065,.04,side*.21,-.01),(.64,.006,.006,side*.25,-.03)],C)
-            loft(head,[(.39,.06,.01,side*.175,.05),(.48,.04,.008,side*.205,.04),(.58,.004,.004,side*.235,.02)],'8a8f9c')
+            sink=crown_y(side*.27,0)-.03
+            loft(head,[(sink,.1,.062,side*.165,.0),(.35,.1,.06,side*.17,.0),(.47,.065,.04,side*.21,-.01),(.63,.006,.006,side*.25,-.03)],C)
+            loft(head,[(sink+.03,.06,.01,side*.17,.052),(.38,.06,.01,side*.175,.05),(.47,.04,.008,side*.205,.04),(.57,.004,.004,side*.235,.02)],'8a8f9c')
         elif ears in ('point','point_white'):
             inner='f4f0ea' if ears=='point_white' else 'e8a0a8' if A.get('plush') else A.get('glow','2a2028')
-            loft(head,[(.39,.065,.045,side*.17,.0),(.46,.042,.03,side*.18,.0),(.53,.006,.006,side*.19,.0)],C)
-            loft(head,[(.40,.04,.008,side*.17,.036),(.46,.024,.006,side*.178,.03),(.51,.004,.004,side*.186,.022)],inner)
+            sink=crown_y(side*.235,0)-.03
+            loft(head,[(sink,.068,.047,side*.168,.0),(.38,.065,.045,side*.17,.0),(.45,.042,.03,side*.18,.0),(.52,.006,.006,side*.19,.0)],C)
+            loft(head,[(sink+.02,.042,.008,side*.168,.034),(.39,.04,.008,side*.17,.036),(.45,.024,.006,side*.178,.03),(.50,.004,.004,side*.186,.022)],inner)
         elif ears in ('round','round_white'):
-            oval(head,(side*.2,.42,.0),(.07,.07,.04),C,.85)
-            oval(head,(side*.2,.42,.03),(.045,.045,.02),'f2f2f2' if ears=='round_white' else E,.85)
+            ey=crown_y(side*.2,0)+.035
+            oval(head,(side*.2,ey,.0),(.07,.07,.04),C,.85)
+            oval(head,(side*.2,ey+.004,.03),(.045,.045,.02),'f2f2f2' if ears=='round_white' else E,.85)
         elif ears=='side':
             oval(head,(side*.27,.32,.04),(.07,.03,.04),C,.85,side*.3)
     if A.get('snout')=='wolf':
@@ -1016,7 +1027,7 @@ if animal:
         oval(spine,(.14,.06,.14),(.05,.02,.01),'6a4228',.7)
     if A.get('horns'):
         for side in sides:
-            loft(head,[(.38,.04,.04,side*.2,.02),(.44,.03,.03,side*.27,.02),(.52,.006,.006,side*.29,.0)],'e2d6b0')
+            loft(head,[(crown_y(side*.24,.02)-.03,.042,.042,side*.195,.02),(.37,.04,.04,side*.2,.02),(.44,.03,.03,side*.27,.02),(.52,.006,.006,side*.29,.0)],'e2d6b0')
     if A.get('fin'):
         oval(head,(0,.47,-.04),(.025,.1,.08),C,.8,0)
         for side in sides: oval(spine,(side*.2,.08,.0),(.12,.03,.06),C,.8,side*.6)
@@ -1030,12 +1041,12 @@ if animal:
             loft(head,[(.26,.014,.01,k*.042,.255),(.215,.002,.002,k*.042,.26)],white)
         for side in sides:
             if A.get('plush'):
-                oval(head,(side*.1,.39,.2),(.035,.04,.02),white)
-                oval(head,(side*.1,.392,.215),(.02,.025,.01),'121216')
-                oval(head,(side*.094,.402,.222),(.006,.007,.004),white)
+                oval(head,(side*.1,.37,.205),(.035,.04,.022),white)
+                oval(head,(side*.1,.372,.222),(.02,.025,.01),'121216')
+                oval(head,(side*.094,.382,.229),(.006,.007,.004),white)
             else:
-                oval(head,(side*.1,.39,.205),(.05,.03,.02),'1a0e08',.8,side*.35)
-                oval(head,(side*.1,.39,.218),(.042,.022,.01),A['glow'],.8,side*.35)
+                oval(head,(side*.1,.37,.205),(.05,.03,.022),'1a0e08',.8,side*.35)
+                oval(head,(side*.1,.37,.22),(.042,.022,.01),A['glow'],.8,side*.35)
         for x,ang in [(-.05,.4),(0,0),(.05,-.4)]:
             oval(head,(x,.45,.05),(.035,.065,.035),C,.8,ang)
         if A.get('plush'):
@@ -1069,16 +1080,16 @@ if animal:
             oval(head,(side*.12,.31,.24),(.04,.025,.01),'f4ece4')
         oval(head,(0,.33,.26),(.02,.014,.01),dark)
     elif top=='badger':
-        for y,z in [(.395,-.08),(.405,.0),(.385,.08),(.35,.14),(.3,.18)]: oval(head,(0,y,z),(.05,.03,.06),'f2f2f2',.8)
-        oval(head,(0,.31,.24),(.03,.02,.015),dark)
-        for side in sides: oval(head,(side*.1,.36,.22),(.02,.024,.01),dark)
+        for z in [-.16,-.08,.0,.08,.14,.19]: oval(head,(0,crown_y(0,z)+.004,z),(.05,.03,.06),'f2f2f2',.8)
+        oval(head,(0,crown_y(0,.205)+.012,.228),(.03,.02,.016),dark)
+        for side in sides: oval(head,(side*.1,crown_y(side*.1,.17)-.008,.185),(.02,.024,.014),dark)
     elif top=='bull':
         oval(head,(0,.33,.22),(.12,.06,.06),'8a3a46',.8)
         ring(head,0,.29,.27,.03,.025,.006,gold)
         for side in sides:
             oval(head,(side*.04,.34,.27),(.012,.012,.008),dark)
-            oval(head,(side*.11,.4,.18),(.018,.02,.01),dark)
-        for x in (-.03,0,.03): oval(head,(x,.45,.06),(.03,.05,.03),'3a1a1e',.8)
+            oval(head,(side*.115,crown_y(side*.115,.165)-.008,.18),(.018,.02,.014),dark)
+        for x in (-.03,0,.03): oval(head,(x,crown_y(x,.06)+.025,.06),(.03,.05,.03),'3a1a1e',.8)
     if A.get('mask'):
         # Cover the face opening with the animal's face.
         lower=A['belly'] if A['snout']=='orca' else E

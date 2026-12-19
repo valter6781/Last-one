@@ -342,3 +342,4 @@ html.tg-bar dialog[open]{margin-top:calc(var(--tg-top) + 4px);max-height:calc(10
 #results-reward{margin:9px 0 8px;font-weight:900;color:#8cfcf6;min-height:1.2em}
 #results-ok{font-weight:900;border-radius:12px;padding:8px 22px;background:linear-gradient(#ffe97f,#ffa21a);color:#39194b;border:1px solid #fff1a3}
 @media (max-height:420px){#results-list li{padding:3px 8px;font-size:12px}.results-card h2{font-size:18px;margin-bottom:5px}}
+body.spectating .match-controls #stick,body.spectating .match-controls .actions,body.spectating #pad-zone{visibility:hidden}

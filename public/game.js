@@ -524,6 +524,8 @@ document.querySelectorAll("#map-pick [data-map]").forEach(b=>b.addEventListener(
 byId("invite").addEventListener("click", () => {
   if(socket && socket.readyState < WebSocket.CLOSING) return;
   if(!isFriends()) room="f-"+randomCode();
+  // Keep the room in the address, so a reload brings the host back into it.
+  try{const u=new URL(location.href);u.searchParams.set("room",room);u.searchParams.set("size",capacity.value);history.replaceState(null,"",u);}catch{}
   byId("lobby").requestSubmit();
 });
 byId("lobby").addEventListener("submit", event => {
@@ -593,6 +595,8 @@ byId("lobby").addEventListener("submit", event => {
       updateFriends(data);
       const finished=Boolean(player?.place);
       document.body.classList.toggle("finished",finished);
+      // Out of the round (fell, or waiting for the next one): hide the controls while you watch.
+      document.body.classList.toggle("spectating",Boolean(player && !player.alive && !data.over && !data.race));
       skill.hidden=!player?.skill;
       skill.disabled=!player?.skill || waiting || finished || !player?.alive || data.over || player.recharge>0 || player.drop_ticks>0;
       if(!skill.hidden){
@@ -648,7 +652,7 @@ byId("lobby").addEventListener("submit", event => {
     countdown.hidden = true;
     roundHud.hidden = true;
     byId("friends-panel").hidden = true;
-    if(isFriends() && leaving) room="pub";
+    if(isFriends() && leaving){ room="pub"; try{const u=new URL(location.href);u.searchParams.delete("room");history.replaceState(null,"",u);}catch{} }
     showFighter(skin);
     push.disabled = jump.disabled = dash.disabled = true;
   });
