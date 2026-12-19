@@ -23,6 +23,8 @@ const XP:[u32;5]=[60,45,40,40,75];
 // Index order is characters.json. Common 2 000, rare 3 500, epic 5 000 (weeks of play each).
 pub const FIGHTER_PRICES:[u32;23]=[0,0,2000,3500,3500,2000,3500,0,3500,0,5000,u32::MAX,u32::MAX,2000,3500,5000,2000,2000,5000,2000,u32::MAX,3500,5000];
 // Pass steps that also unlock a pass-only fighter: step 5 Кибер-кид, 10 Пантера, 15 Дракон Кун.
+/// Beta: every fighter is open to every tester. Set to false to turn the fighter shop on.
+pub const BETA_ALL_FIGHTERS:bool=true;
 pub const PASS_FIGHTERS:[(usize,u8);3]=[(4,12),(9,20),(14,11)];
 const REWARDS:[u32;15]=[100,150,200,150,300,200,250,250,350,400,300,400,500,600,1000];
 
@@ -159,7 +161,7 @@ impl Season{
     }
     /// May this player play this fighter? Free ones always; the rest once bought or won.
     pub fn owns(&self,key:&str,skin:u8)->bool{
-        FIGHTER_PRICES.get(skin as usize)==Some(&0) || self.players.get(key).is_some_and(|p|p.fighters.contains(&skin))
+        BETA_ALL_FIGHTERS || FIGHTER_PRICES.get(skin as usize)==Some(&0) || self.players.get(key).is_some_and(|p|p.fighters.contains(&skin))
     }
     pub fn ability(&self,key:&str)->u8{
         self.players.get(key).map_or(0,|p|p.equipped)
@@ -209,7 +211,7 @@ impl Season{
         let pending:u32=(me.levels+1..=level).map(level_reward).sum();
         let gift_ready=me.gift_day!=day();
         let next_streak=if me.gift_day+1==day() {me.streak+1} else {1};
-        Json(json!({"me":me,"rank":rank,"top":top,"records":records,"gift":{"ready":gift_ready,"day":if gift_ready{next_streak}else{me.streak},"coins":gift(if gift_ready{next_streak}else{me.streak})},"goals":GOALS,"xp":XP,"rewards":REWARDS,"prices":PRICES,"pass_step":PASS_STEP,"fighter_prices":FIGHTER_PRICES.map(|p|if p==u32::MAX{-1i64}else{p as i64}),"pass_fighters":PASS_FIGHTERS,"pay":[WIN_COINS,ROUND_COINS,KNOCK_COINS],
+        Json(json!({"me":me,"rank":rank,"top":top,"records":records,"gift":{"ready":gift_ready,"day":if gift_ready{next_streak}else{me.streak},"coins":gift(if gift_ready{next_streak}else{me.streak})},"goals":GOALS,"xp":XP,"rewards":REWARDS,"prices":PRICES,"pass_step":PASS_STEP,"beta_fighters":BETA_ALL_FIGHTERS,"fighter_prices":FIGHTER_PRICES.map(|p|if p==u32::MAX{-1i64}else{p as i64}),"pass_fighters":PASS_FIGHTERS,"pay":[WIN_COINS,ROUND_COINS,KNOCK_COINS],
             "level":{"now":level,"from":floor,"next":next,"pending":pending,"max":MAX_LEVEL}}))
     }
 }

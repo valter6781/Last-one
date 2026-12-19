@@ -904,6 +904,7 @@ function showFighter(index) {
 const FREE_FIGHTERS=[0,1,7,9];
 function ownsFighter(i){
   const d=window.lastOneSeasonData; const price=d?.fighter_prices?.[i];
+  if(d?.beta_fighters) return true; // beta: everyone open
   if(price===undefined) return FREE_FIGHTERS.includes(i);
   return price===0 || (d.me?.fighters||[]).includes(i);
 }

@@ -4,8 +4,8 @@ use std::cell::Cell;
 
 // The obstacle course: bright platforms over the lava, built from modules (see `build`).
 pub const RACE_TICKS:u32=9000;
-/// Half the depth of a checkpoint pad along the track.
-pub const PAD_HALF:f32=42.;
+/// Radius of a checkpoint circle (step inside it to save).
+pub const PAD_R:f32=70.;
 pub fn finish()->f32{ layout().finish }
 
 #[derive(serde::Serialize)]
@@ -219,7 +219,12 @@ pub fn layout()->&'static Layout{
     static L:OnceLock<Vec<Layout>>=OnceLock::new();
     &L.get_or_init(||{
         let mut all=vec![build(),belts(),blinks(),pushers(),chaos()];
-        for l in &mut all { l.pads=l.checkpoints.iter().filter(|&&c|c<0.).map(|&c|path_on(&l.path,c)).collect(); }
+        for l in &mut all {
+            l.pads=l.checkpoints.iter().filter(|&&c|c<0.).map(|&c|path_on(&l.path,c)).collect();
+            // A hurdle inside a spinner's sweep: the bar would pass through it. Drop such hurdles.
+            let spins:Vec<(f32,f32,f32)>=l.gates.iter().filter(|g|g.kind=="spin").map(|g|(g.x,g.z,g.span)).collect();
+            l.walls.retain(|w| w.h>HURDLE_H || !spins.iter().any(|&(x,z,r)| sweeps(w,x,z,r)));
+        }
         all
     })[TRACK.with(|c|c.get())]
 }
@@ -382,6 +387,11 @@ const EDGE:f32=5.;
 pub fn ground_at(x:f32,y:f32,tick:u32,gates:&[Gate])->bool{
     // Blinking tiles hold exactly where they are drawn (no extra edge: seams between them are holes too).
     ground(x,y) || gates.iter().any(|g|g.kind=="blink" && g.solid(tick) && (x-g.x).abs()<=g.span+3. && (y-g.z).abs()<=g.span+3.)
+}
+/// Does a spinner of radius `r` at (x,z) sweep through this block?
+fn sweeps(w:&Block,x:f32,z:f32,r:f32)->bool{
+    let nx=x.clamp(w.x-w.w/2.,w.x+w.w/2.); let nz=z.clamp(w.y-w.d/2.,w.y+w.d/2.);
+    (x-nx).hypot(z-nz) < r+10.
 }
 fn path_at(y:f32)->[f32;3]{ path_on(&layout().path,y) }
 fn path_on(p:&[[f32;3]],y:f32)->[f32;3]{
@@ -578,7 +588,7 @@ impl Match{
                     f.grace=3;
                     f.rescue=!f.bot; f.elevation=0.;
                     // Saved only by stepping on a checkpoint pad (skip it and you go back to the last one you touched).
-                    for (i,&c) in l.checkpoints.iter().enumerate(){ if (f.y-c).abs()<=PAD_HALF {f.checkpoint=f.checkpoint.max(i as i32);} }
+                    for (i,&c) in l.checkpoints.iter().enumerate(){ let px=path_on(&l.path,c)[0]; if (f.y-c).hypot(f.x-px)<=PAD_R {f.checkpoint=f.checkpoint.max(i as i32);} }
                     // Conveyor belts carry whoever stands on them.
                     for g in self.gates.iter().filter(|g|g.kind=="belt"){
                         if (f.x-g.x).abs()<=g.span && (f.y-g.z).abs()<=g.height { f.x+=g.accel; f.y+=g.speed; }
@@ -712,6 +722,15 @@ mod tests {
             for g in gates().iter().filter(|g|g.kind=="bumper"){
                 for tick in 0..2000 { let b=g.bumpers(tick);
                     for i in 0..2 { assert!(b[i+1]-b[i]>2.*g.height+20.,"track {t}: bumpers overlap at tick {tick}"); } }
+            }
+        }
+        use_track(0);
+    }
+    #[test]
+    fn spinner_bars_never_pass_through_hurdles(){
+        for t in 0..TRACKS{ use_track(t);
+            for g in gates().iter().filter(|g|g.kind=="spin"){
+                for w in layout().walls.iter().filter(|w|w.h<=HURDLE_H){ assert!(!sweeps(w,g.x,g.z,g.span),"track {t}: hurdle at {} in a spinner",w.y); }
             }
         }
         use_track(0);

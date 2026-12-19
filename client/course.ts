@@ -354,22 +354,17 @@ export class Course {
     this.arch(layout.arch);
     for(const p of layout.pads??[]) this.pad(p);
   }
-  // Checkpoint pad: step on it to save. A glowing green plate across the track with flags at the sides.
-  private padTex=canvasTexture(512,96,c=>{
-    const g=c.createLinearGradient(0,0,0,96);g.addColorStop(0,"#1fd47a");g.addColorStop(1,"#0a8a54");
-    c.fillStyle=g;c.fillRect(0,0,512,96);
-    c.fillStyle="#ffffff22";for(let x=0;x<512;x+=32){c.fillRect(x,0,16,96);}
-    c.fillStyle="#fff";c.font="900 44px system-ui,Arial";c.textAlign="center";c.textBaseline="middle";c.fillText("✔ СОХРАНЕНИЕ",256,50);
-  });
-  private pad([x,y,half]:[number,number,number]){
-    const w=Math.max(80,half*2-10), d=84;
-    const plate=this.mesh(new T.BoxGeometry(w,2,d),[this.mat(0x0a8a54),this.mat(0x0a8a54),new T.MeshStandardMaterial({map:this.padTex,emissive:0x0d5a36,emissiveIntensity:.6,roughness:.5}),this.mat(0x0a8a54),this.mat(0x0a8a54),this.mat(0x0a8a54)] as unknown as T.Material,this.root,x,6.2,y);
-    plate.receiveShadow=false;plate.castShadow=false;
-    for(const s of [-1,1]){
-      this.mesh(new T.CylinderGeometry(3,3,70,8),this.mat(0xffffff),this.root,x+s*(w/2+6),35,y);
-      const flag=this.mesh(new T.BoxGeometry(2,20,30),this.mat(0x1fd47a,{emissive:0x0d5a36}),this.root,x+s*(w/2+6),60,y-15);
-      flag.castShadow=false;
-    }
+  // Checkpoint: a glowing green circle with a flag. Step inside it to save there.
+  private pad([x,y]:[number,number,number]){
+    const R=70;
+    const disc=this.mesh(new T.CylinderGeometry(R,R,2,40),this.mat(0x1fd47a,{emissive:0x0d7a46,emissiveIntensity:.7,roughness:.45}),this.root,x,6.2,y);
+    disc.castShadow=false;disc.receiveShadow=false;
+    const ring=this.mesh(new T.TorusGeometry(R,3.5,8,48),this.mat(0xffffff,{emissive:0x88ffcc,emissiveIntensity:.6}),this.root,x,7.4,y);
+    ring.rotation.x=Math.PI/2;ring.castShadow=false;
+    this.mesh(new T.CylinderGeometry(2.6,2.6,74,8),this.mat(0xffffff),this.root,x+R*.55,37,y);
+    const flag=new T.Shape();flag.moveTo(0,0);flag.lineTo(34,-10);flag.lineTo(0,-22);flag.closePath();
+    const f=this.mesh(new T.ShapeGeometry(flag),new T.MeshStandardMaterial({color:0x1fd47a,emissive:0x0d7a46,side:T.DoubleSide}),this.root,x+R*.55,74,y);
+    f.castShadow=false;
   }
   private probe=new T.Vector3();
   private paintCount=0;
