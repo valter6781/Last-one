@@ -77,7 +77,7 @@ function prepareAnimatedPack(scene:T.Group){
 const progress={total:0,done:0};
 const report=()=>window.dispatchEvent(new CustomEvent("last-one-loading",{detail:{...progress}}));
 export async function loadModel(config:ModelConfig,kind:Parameters<PreparePrototype>[2],prepare:PreparePrototype):Promise<LoadedModel>{
-  const url="/assets/models/"+config.file+(config.file.startsWith("royale/")?"?v=islands-18":"");
+  const url="/assets/models/"+config.file+(config.file.startsWith("royale/")?"?v=islands-19":"");
   let request=cache.get(url);
   if(!request){
     progress.total++;report();
@@ -182,7 +182,7 @@ function loadPortraits(configs:ModelConfig[]):Promise<Portrait[]>{
     const img=new Image();
     img.onload=()=>{canvas.getContext("2d")!.drawImage(img,0,0,216,224);resolve({id:config.id,label:config.label??config.id,canvas});};
     img.onerror=()=>resolve({id:config.id,label:config.label??config.id,canvas});
-    img.src="/art/portraits/"+config.id+".webp?v=3";
+    img.src="/art/portraits/"+config.id+".webp?v=4";
   })));
 }
 // Only your own character (and the tiles) are needed to start; the others stream in afterwards.
