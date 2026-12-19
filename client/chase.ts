@@ -2,7 +2,7 @@
 // network velocity: sideways motion, recoil and a dash must never steer the camera.
 const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
 const shortest=(a:number)=>Math.atan2(Math.sin(a),Math.cos(a));
-const defaultPitch=.462, defaultDistance=292;
+const defaultPitch=.58, defaultDistance=300;
 
 // Exact critically damped spring. Retain velocity on a second press so a
 // reversal brakes first. Cap the spring extension on large half-turns.
@@ -95,7 +95,7 @@ export class ChaseCamera {
       this.targetYaw-=dx;
       if(this.inputAngle!==undefined)this.course=this.targetYaw;
     }
-    this.targetPitch=clamp(this.targetPitch+dy,.29,1.24);
+    this.targetPitch=clamp(this.targetPitch+dy,.46,1.24);
   }
   zoom(factor:number){
     this.targetDistance=clamp(this.targetDistance*factor,184,470);
@@ -129,7 +129,8 @@ export class ChaseCamera {
         {
           const [dx,dy]=(window as any).lastOneLocal?.(t.clientX-p.x,t.clientY-p.y)??[t.clientX-p.x,t.clientY-p.y];
           const width=clamp(canvas.clientWidth,360,940)/this.touchSpeed;
-          this.turn(dx*Math.PI*1.55/width,dy*1.5*this.touchSpeed/Math.max(canvas.clientHeight,330));
+          // Swipe turns the camera briskly: about 1.4 turns of the view per screen width.
+          this.turn(dx*Math.PI*2.8/width,dy*2.2*this.touchSpeed/Math.max(canvas.clientHeight,330));
         }
         p.x=t.clientX;p.y=t.clientY;
       }
@@ -156,7 +157,9 @@ export class ChaseCamera {
         const gain=e.pointerType==="touch"?this.touchSpeed:1;
         const width=clamp(canvas.clientWidth,360,940)/gain;
         const [dx,dy]=(window as any).lastOneLocal?.(e.clientX-p.x,e.clientY-p.y)??[e.clientX-p.x,e.clientY-p.y];
-        this.turn(dx*Math.PI*1.55/width,dy*1.5*gain/Math.max(canvas.clientHeight,330));
+        // Fingers turn it faster than a mouse.
+        const t=e.pointerType==="touch"?1.8:1;
+        this.turn(dx*Math.PI*1.55*t/width,dy*1.5*t*gain/Math.max(canvas.clientHeight,330));
       }
       p.x=e.clientX;p.y=e.clientY;
     },{signal});
@@ -207,10 +210,10 @@ export class ChaseCamera {
     const portrait=clamp(1/Math.max(.4,aspect)-1,0,1);
     // On the course: a little higher and farther, so you see the next jump over your own head.
     const radius=this.distance*(1+.14*portrait)*(race?1.12:1);
-    const pitch=this.pitch+portrait*.065+(race?.13:0);
+    const pitch=this.pitch+portrait*.065+(race?.06:0);
     const reach=radius*Math.cos(pitch);
     return {x:this.x-Math.sin(this.yaw)*reach,y:this.y+29+Math.sin(pitch)*radius,
-      z:this.z-Math.cos(this.yaw)*reach,pitch:pitch-.098,yaw:this.yaw+Math.PI};
+      z:this.z-Math.cos(this.yaw)*reach,pitch:pitch-.03,yaw:this.yaw+Math.PI};
   }
 
   // Capture the view direction at the start of a turn. Basing held input on

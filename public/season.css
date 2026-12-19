@@ -384,3 +384,12 @@ body.in-match .gift-card{display:none}
 #track-pick button{min-height:40px}
 dialog[open]{max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain}
 .tips-card .join-name{display:block;width:100%;box-sizing:border-box;margin:10px 0 12px;padding:10px 12px;border-radius:12px;border:2px solid #7a63cf;background:#1c1346;color:#fff;font-size:18px;font-weight:800;text-align:center}
+/* Cleaner match screen: one info pill on top, only the gear on the right (leaving is in the gear menu). */
+#round-hud:not([hidden]){gap:0;border:1px solid #8755bd80;border-radius:12px;background:#201138e8;padding:0 4px}
+#round-hud span,#round-hud #round-clock{border:0!important;background:none!important;padding:6px 7px}
+#round-hud>*+*:not([hidden]){border-left:1px solid #8755bd66!important}
+#round-hud #tile-danger{display:none!important}
+body:not(.race-match) #round-hud #round-clock{display:none}
+.match-top-actions #camera-home,.match-top-actions #match-invite,.match-top-actions #leave-match{display:none!important}
+#options .leave-in-options{display:none;width:100%;margin-top:12px;padding:12px;border-radius:12px;border:0;background:#c0392b;color:#fff;font-weight:900;font-size:15px}
+body.in-match #options .leave-in-options{display:block}

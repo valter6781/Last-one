@@ -33,6 +33,7 @@ byId("leave-match").addEventListener("click",()=>{
   socket?.close();
 });
 byId("match-invite").addEventListener("click",e=>shareInvite(e.currentTarget));
+byId("leave-options").addEventListener("click",()=>{byId("options").close();leaving=true;socket?.close();});
 const roundHud = byId("round-hud");
 const aliveHud = byId("alive");
 const clockHud = byId("round-clock");
@@ -653,7 +654,7 @@ byId("lobby").addEventListener("submit", event => {
       }
       for(const [i,deadline] of data.breaking||[]) if(roomTiles[i])roomTiles[i].falls_at=deadline;
       data.tiles ??= roomTiles;
-      document.body.classList.add("in-match");
+      document.body.classList.add("in-match");document.body.classList.toggle("race-match",Boolean(data.race));
       const before = latest?.fighters?.find(f => f.id === you);
       previous = latest && data.tick >= latest.tick ? latest : null;
       latest = data;
