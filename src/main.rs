@@ -120,6 +120,24 @@ mod royale_tests {
         assert!(g.tiles.iter().any(|t| t.supports(f.x,f.y,g.tick)));
     }
     #[test]
+    fn a_cup_runs_three_rounds_and_crowns_a_champion(){
+        let mut g=Match::new(8).cup().public();
+        assert_eq!((g.cup_round,g.mode),(1,1));
+        let mut rounds=vec![];
+        for _ in 0..60000 {
+            let before=g.cup_round;
+            g.step();
+            if g.over && g.reset_in==60 { rounds.push((g.cup_round,g.cup_out.len(),g.cup_champion)); }
+            if g.cup_champion.is_some() && g.over { break; }
+            let _=before;
+        }
+        eprintln!("ROUNDS {rounds:?}");
+        assert!(rounds.len()>=2,"rounds {rounds:?}");
+        assert_eq!(rounds[0].0,1); assert!(rounds[0].1>=2,"some are out after the qualifier: {rounds:?}");
+        assert!(g.cup_champion.is_some(),"a champion: {rounds:?}");
+        // Eliminated players sit out the next round.
+    }
+    #[test]
     fn rude_nicknames_are_replaced(){
         for bad in ["хуй","Xуй","fuck you","Admin","п и з д а","Сука123","СуKа"] { assert_eq!(nickname(bad),"Игрок","{bad}"); }
         for ok in ["Вася Пупкин","Skydrop","Mochi","Ракета","Сакура"] { assert_ne!(nickname(ok),"Игрок","{ok}"); }
@@ -569,6 +587,15 @@ fn platform()->Vec<Tile>{
 
 #[derive(Serialize)]
 struct Match {
+    // Tournament: 3 rounds (race qualifier, survival semi-final, survival final). Players who
+    // don't qualify watch the rest; the cup starts again after the final.
+    cup:bool,
+    cup_round:u8,
+    cup_quota:usize,
+    cup_out:Vec<u64>,
+    cup_champion:Option<u64>,
+    #[serde(skip)]
+    cup_scored:bool,
     #[serde(skip)]
     last_alive:Vec<u64>,
     // Changes every round so bots don't play every round the same way.
@@ -712,11 +739,46 @@ impl Match {
         let large = capacity == LARGE_CAPACITY;
         let bots = if capacity == 4 { 2 } else { 3 };
         let tiles=arena(large);
-        Self {last_alive:vec![],seed:0,race:false,track:0,mode:0,gates:vec![],finish_at:course::RACE_TICKS, fighters: (0..bots).map(|slot| Fighter::new(slot as u64, true, slot, large)).collect(), wear:vec![0;tiles.len()], tiles,breaking:vec![],
+        Self {cup:false,cup_round:0,cup_quota:0,cup_out:vec![],cup_champion:None,cup_scored:false,last_alive:vec![],seed:0,race:false,track:0,mode:0,gates:vec![],finish_at:course::RACE_TICKS, fighters: (0..bots).map(|slot| Fighter::new(slot as u64, true, slot, large)).collect(), wear:vec![0;tiles.len()], tiles,breaking:vec![],
             tick: 0, winner: None, over: false, capacity, reset_in: 0, starts_in: 60,
             floors:[Some(0),None,None], friends:false, public:false, lobby:false, host:None, map_rev:0, solo:false }
     }
 
+    fn cup(mut self) -> Self {
+        self.cup=true; self.cup_round=0;
+        self.next_cup_round();
+        if self.race { self.fighters.iter_mut().for_each(course::start); }
+        self
+    }
+    /// Pick the map for the next tournament round (and start a new cup after the final).
+    fn next_cup_round(&mut self) {
+        if self.cup_round>=3 || self.cup_champion.is_some() { self.cup_round=0; self.cup_out.clear(); self.cup_champion=None; }
+        self.cup_round+=1;
+        self.cup_scored=false;
+        if self.cup_round==1 {
+            self.track=((self.seed>>7)%course::TRACKS as u64) as u8;
+            self.mode=1;
+        } else { self.mode=0; }
+        self.build_map();
+    }
+    fn cup_active(&self)->usize{ self.fighters.iter().filter(|f|!self.cup_out.contains(&f.id)).count() }
+    /// Set how many go through this round (call when the round starts).
+    fn cup_set_quota(&mut self){
+        let n=self.cup_active();
+        self.cup_quota=match self.cup_round { 1=>((n as f32*0.6).ceil() as usize).max(2).min(n), 2=>((n+1)/2).max(2).min(n), _=>1 };
+    }
+    /// Round over: who goes through, who is out, or who won the cup.
+    fn cup_score(&mut self){
+        self.cup_scored=true;
+        let active:Vec<u64>=self.fighters.iter().filter(|f|!self.cup_out.contains(&f.id)).map(|f|f.id).collect();
+        let through:Vec<u64>=if self.cup_round==1 {
+            self.fighters.iter().filter(|f|f.place>0).map(|f|f.id).collect()
+        } else if self.cup_round==2 {
+            self.fighters.iter().filter(|f|f.alive).map(|f|f.id).collect()
+        } else { self.winner.into_iter().collect() };
+        for id in active { if !through.contains(&id) { self.cup_out.push(id); } }
+        if self.cup_round==3 || through.len()<=1 { self.cup_champion=through.first().copied().or(self.winner); }
+    }
     fn public(mut self) -> Self {
         self.public=true;
         self.fighters.clear();
@@ -834,7 +896,7 @@ impl Match {
                     // The Start press that began this round must not start the next one too.
                     fighter.last_start = input.start;
                 }
-                self.build_map();
+                if self.cup { self.next_cup_round(); } else { self.build_map(); }
                 if self.race{ self.fighters.iter_mut().for_each(course::start); }
                 self.breaking.clear();
                 self.floors=[Some(0),None,None];
@@ -845,9 +907,16 @@ impl Match {
                     self.lobby=true;
                     self.starts_in=60;
                 }
-                if self.public {
+                if self.public && !(self.cup && self.cup_round>1) {
                     // Free the bot seats so new players can join; bots return at the start.
                     self.fighters.retain(|f| !f.bot);
+                    self.starts_in=PUBLIC_NEXT;
+                }
+                if self.cup && self.cup_round>1 {
+                    // Mid-tournament: only the qualified play on, the rest watch.
+                    let out=self.cup_out.clone();
+                    self.fighters.retain(|f| !f.bot || !out.contains(&f.id));
+                    for f in &mut self.fighters { if out.contains(&f.id) { f.alive=false; } }
                     self.starts_in=PUBLIC_NEXT;
                 }
 
@@ -888,10 +957,15 @@ impl Match {
         }
         if self.starts_in > 0 {
             self.starts_in -= 1;
-            if self.starts_in == 0 && !self.friends {
+            if self.starts_in == 0 && !self.friends && !(self.cup && self.cup_round>1) {
                 while let Some(slot) = self.free_slot() {
                     self.fighters.push(Fighter::new(slot as u64, true, slot, self.capacity==LARGE_CAPACITY));
                 }
+            }
+            if self.starts_in == 0 && self.cup {
+                let out=self.cup_out.clone();
+                for f in &mut self.fighters { if out.contains(&f.id) { f.alive=false; } }
+                self.cup_set_quota();
             }
             for fighter in &mut self.fighters {
                 if self.race {course::start(fighter);}
@@ -1113,7 +1187,11 @@ impl Match {
             }
         }
         resolve_fighter_contacts(&mut self.fighters);
-        if self.race { self.race_step(); return; }
+        if self.race {
+            self.race_step();
+            if self.cup && self.over && !self.cup_scored { self.cup_score(); }
+            return;
+        }
         if self.mode>=2 { self.hazards(); }
         let mut activate=Vec::new();
         let mut steps:Vec<(u8,f32,f32)>=Vec::new();
@@ -1195,11 +1273,19 @@ impl Match {
         // Alone in a friends room you play until you fall.
         // If a friend leaves mid-round, the last one standing wins instead.
         let solo = self.solo && self.fighters.len()==1 && winner.is_some();
+        let semi_done = self.cup && self.cup_round==2 && {
+            let n=self.fighters.iter().filter(|f|f.alive).count(); n>0 && n<=self.cup_quota };
+        if semi_done {
+            self.over=true; self.reset_in=60; self.winner=None; self.last_alive.clear();
+            self.cup_score();
+            return;
+        }
         if survivors.next().is_none() && !solo {
             self.winner = winner.map(|fighter| fighter.id).or(tie);
             self.last_alive.clear();
             self.over = true;
             self.reset_in = 60;
+            if self.cup && !self.cup_scored { self.cup_score(); }
         }
     }
 }
@@ -1253,7 +1339,7 @@ async fn play(mut socket: WebSocket, lobby: Shared, capacity: usize, code: Strin
         let mut lobby = lobby.lock().unwrap();
         // "Играть" uses the shared code "pub": put the player into the first public room that is
         // still waiting and has a free seat, otherwise open the next one.
-        let public = matches!(code.as_str(), "pub"|"laser-pub"|"wall-pub") || (race_track(&code).is_some() && code.ends_with("-pub"));
+        let public = matches!(code.as_str(), "pub"|"cup-pub"|"laser-pub"|"wall-pub") || (race_track(&code).is_some() && code.ends_with("-pub"));
         let code = if public {
             let mut n=1;
             while n<60 {
@@ -1275,6 +1361,7 @@ async fn play(mut socket: WebSocket, lobby: Shared, capacity: usize, code: Strin
         let skill=lobby.season.ability(&profile.guest);
         let room = lobby.rooms.entry(key.clone()).or_insert_with(|| {
             let mut game = if let Some(t)=race_track(&code){ let mut g=Match::race_on(capacity,t); g.track=t as u8; g }
+                else if code.starts_with("cup-"){ Match::new(capacity).cup() }
                 else if code.starts_with("laser-"){ Match::new(capacity).with_map(2) }
                 else if code.starts_with("wall-"){ Match::new(capacity).with_map(3) }
                 else { Match::new(capacity) };

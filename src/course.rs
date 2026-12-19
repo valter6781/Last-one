@@ -585,6 +585,9 @@ impl Match{
             }
             if f.y<l.finish-400. || f.y>320. {restore(f);}
         }
+        // Tournament qualifier: the round ends as soon as enough runners are through.
+        let through=self.fighters.iter().filter(|p|p.place>0).count();
+        if self.cup && self.cup_round==1 && self.cup_quota>0 && through>=self.cup_quota { self.over=true;self.reset_in=60;return; }
         if self.tick>=self.finish_at || self.fighters.iter().all(|p|!p.alive || p.place>0){
             self.over=true;self.reset_in=60;
         }

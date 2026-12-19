@@ -112,7 +112,7 @@ if (tg) {
     if (race === "race") params.set("mode", "race");
   }
 }
-mode.value=params.get("mode")==="race"?"race":params.get("mode")==="survive"?"survive":(()=>{try{return localStorage.getItem("last-one-mode")==="race"?"race":"survive";}catch{return "survive";}})();
+mode.value=["race","survive","cup"].includes(params.get("mode"))?params.get("mode"):(()=>{try{const m=localStorage.getItem("last-one-mode");return m==="race"||m==="cup"?m:"survive";}catch{return "survive";}})();
 const track=byId("track");
 try{const t=localStorage.getItem("last-one-track");if(t!==null&&track.querySelector(`option[value="${t}"]`))track.value=t;}catch{}
 track.addEventListener("change",()=>{try{localStorage.setItem("last-one-track",track.value);}catch{}});
@@ -120,7 +120,7 @@ track.addEventListener("change",()=>{try{localStorage.setItem("last-one-track",t
 function raceCode(){ const t=Number(track.value)||0; return t?"run"+(t+1)+"-":"run-"; }
 function selectMode(){
   const race=mode.value==="race";
-  byId("map-title").textContent=race?"Полоса препятствий":"Три этажа";
+  byId("map-title").textContent=mode.value==="cup"?"Турнир · 3 раунда":race?"Полоса препятствий":"Три этажа";
   track.hidden=!race;
   document.querySelector(".mode").classList.toggle("race",race);
 }
@@ -474,7 +474,9 @@ function results(data){
   else list.sort((a,b)=>(b.id===data.winner)-(a.id===data.winner) || (b.alive-a.alive) || (deaths.get(b.id)??1e9)-(deaths.get(a.id)??1e9));
   const mine=list.findIndex(f=>f.id===you)+1;
   const meF=data.fighters.find(f=>f.id===you);
-  byId("results-title").textContent=data.winner===you?"🏆 Победа!":data.race&&meF&&!meF.place?"Не финишировал":mine?("Место "+mine+" из "+list.length):"Раунд окончен";
+  byId("results-title").textContent=data.cup
+    ? (data.cup_champion===you?"🏆 Ты чемпион турнира!":data.cup_champion!=null?"Турнир окончен · чемпион "+(data.fighters.find(f=>f.id===data.cup_champion)?.name||""):(data.cup_out||[]).includes(you)?"Ты выбыл из турнира":"✅ Ты прошёл в "+(data.cup_round===1?"полуфинал":"финал")+"!")
+    : data.winner===you?"🏆 Победа!":data.race&&meF&&!meF.place?"Не финишировал":mine?("Место "+mine+" из "+list.length):"Раунд окончен";
   clearTimeout(results.timer); results.timer=setTimeout(()=>{resultsBox.hidden=true;},9000);
   const ol=byId("results-list");ol.replaceChildren();
   const top=list.slice(0,8);
@@ -568,7 +570,7 @@ byId("lobby").addEventListener("submit", event => {
   byId("lobby").querySelector("button[type=submit]").disabled = true;
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const profileData=new URLSearchParams({...profile(),skin:String(skin),guest:localStorage.getItem("last-one-player")||""});
-  socket = new WebSocket(`${protocol}//${location.host}/ws/${capacity.value}/${mode.value==="race"&&!isFriends()?raceCode()+room.slice(0,20):room}?${profileData}`);
+  socket = new WebSocket(`${protocol}//${location.host}/ws/${capacity.value}/${isFriends()?room:mode.value==="race"?raceCode()+room.slice(0,20):mode.value==="cup"?"cup-"+room.slice(0,20):room}?${profileData}`);
   lastPong = performance.now();
   let serverError = "";
   socket.addEventListener("message", event => {
@@ -772,8 +774,10 @@ function updateRoundHud(frame,player) {
   roundHud.hidden = false;
   const stage=byId("stage-label");
   const tracked=player?.alive?player:frame.fighters.find(f=>f.alive)??player;
-  const label=frame.race ? "Финиш "+Math.max(0,Math.ceil(((tracked?.y??0)-finish)/10))+" м"
+  let label=frame.race ? "Финиш "+Math.max(0,Math.ceil(((tracked?.y??0)-finish)/10))+" м"
     : ["1/3 · Кристалл","2/3 · Лёд","3/3 · Магма"][tracked?.layer??0];
+  // Tournament: which round, and how many go through.
+  if(frame.cup) label="🏆 "+["","Квалификация","Полуфинал","Финал"][frame.cup_round||1]+(frame.cup_round<3?" · пройдут "+frame.cup_quota:"")+" · "+label;
   if(stage.textContent!==label)stage.textContent=label;
   // Friends rooms have no bots: count the people actually playing, not the room size.
   const seats = isFriends() ? frame.fighters.length : frame.capacity;
