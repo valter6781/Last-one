@@ -146,9 +146,10 @@ impl Gate{
                 let a=self.angle(tick);
                 let (x,z)=(f.x-self.x,dz);
                 let along=x*a.cos()+z*a.sin();
-                let s=(self.speed*along*1.1).clamp(-10.,10.);
+                // A real shove: the bar sends you flying along its sweep.
+                let s=(self.speed*along*1.6).clamp(-16.,16.);
                 let t=[-a.sin(),a.cos()];
-                let push=if s.abs()<7.{if s<0.{-7.}else{7.}}else{s};
+                let push=if s.abs()<12.{if s<0.{-12.}else{12.}}else{s};
                 Some([t[0]*push,t[1]*push+4.])
             }
             "slide" if self.hits(f,tick)=>{
@@ -265,7 +266,7 @@ fn build()->Layout{
     // 3. Platform with a big striped spinner.
     b.trap(-725.,170.,-1065.,260.);
     // Sweeps the whole platform: jump it, there is no way round.
-    b.spinner(0.,-895.,0.03,255.,false);
+    b.spinner(0.,-895.,0.03,196.,false);
     b.path(0.,-735.,120.);b.path(0.,-1050.,200.);
     b.l.checkpoints.push(-760.);
     // 4. More stones.
@@ -280,10 +281,10 @@ fn build()->Layout{
     b.neck(-1465.,185.,130.);
     b.room(-1650.,800.,350.,130.);
     b.neck(-2450.,150.,130.);
-    // Together the bars cover the full width of the hall at every disc.
-    b.disc(-160.,-1850.,165.); b.spinner(-160.,-1850.,0.04,190.,false);
-    b.disc(170.,-1880.,165.); b.spinner(170.,-1880.,-0.035,180.,true);
-    b.disc(0.,-2200.,230.); b.spinner(0.,-2200.,0.028,345.,false);
+    // Three spinning discs; their bars never reach each other.
+    b.disc(-160.,-1850.,165.); b.spinner(-160.,-1850.,0.04,150.,false);
+    b.disc(170.,-1880.,165.); b.spinner(170.,-1880.,-0.035,150.,true);
+    b.disc(0.,-2200.,230.); b.spinner(0.,-2200.,0.028,195.,false);
     b.path(0.,-1480.,50.);b.path(0.,-1700.,60.);b.path(0.,-2000.,160.);b.path(0.,-2400.,80.);b.path(0.,-2590.,50.);
     b.l.checkpoints.push(-1500.);
     // 6. Puncher room: an orange path through the middle, punchers on both sides, balls rolling around.
@@ -684,6 +685,19 @@ mod tests {
         }
     }
     #[test]
+    fn spinner_bars_never_pass_through_each_other(){
+        for t in 0..TRACKS{
+            use_track(t);
+            let g:Vec<_>=gates().into_iter().filter(|g|g.kind=="spin").collect();
+            for (i,a) in g.iter().enumerate(){ for b in &g[i+1..]{
+                let d=(a.x-b.x).hypot(a.z-b.z);
+                if d<1. {continue;} // two arms of one cross
+                assert!(d>a.span+b.span+8.,"track {t}: spinners at ({},{}) and ({},{}) overlap",a.x,a.z,b.x,b.z);
+            }}
+        }
+        use_track(0);
+    }
+    #[test]
     fn every_track_is_connected(){
         for t in 0..TRACKS{
             use_track(t);
@@ -700,10 +714,9 @@ mod tests {
     }
     #[test]
     fn jumping_while_falling_saves_you(){
-        use_track(0);
-        let mut g=Match::race(4);g.starts_in=0;
-        // Run off the start pad's side edge, then jump while sinking.
-        let f=human(&mut g);f.x=0.;f.y=-352.;f.grace=0;f.air=0;f.rescue=true;f.checkpoint=0;
+        // Off the end of the belt hall on track 2, over the lava before the first stone.
+        let mut g=Match::race_on(4,1);g.starts_in=0;
+        let f=human(&mut g);f.x=-95.;f.y=-1102.;f.grace=0;f.air=0;f.rescue=true;f.checkpoint=1;
         for _ in 0..3{g.step();}
         assert!(g.fighters[0].elevation<0.,"sinking");
         let y=g.fighters[0].y;

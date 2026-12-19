@@ -19,7 +19,8 @@ export const BLINK_UP=0.66;
 export function blinkPhase(g:Gate,t:number){ return (((t+(g.accel??0))%g.speed)+g.speed)%g.speed/g.speed; }
 export function slideX(g:Gate,t:number){ return (g.x??0)+145*Math.sin((g.phase??0)+g.speed*t+(g.accel??0)*t*t); }
 
-const PINK=0xff3d7f, LIGHT=0x9fdcf2, INK=0x2a2f45, YELLOW=0xffc928, RAIL=0xf5b93a;
+// Obstacle trim in the game's own palette: deep purple glaze with gold (like the arena tiles).
+const PINK=0x6a2fd6, LIGHT=0x9fdcf2, INK=0x2a2f45, YELLOW=0xffc928, RAIL=0xf5b93a;
 
 function canvasTexture(w:number,h:number,draw:(c:CanvasRenderingContext2D)=>void){
   const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
@@ -86,7 +87,8 @@ export class Course {
   private movers:{gate:Gate;obj:T.Object3D;extra?:T.Object3D[]}[]=[];
   private mats=new Map<string,T.Material>();
   private stripes=canvasTexture(128,32,c=>{
-    c.fillStyle="#ff4f8b";c.fillRect(0,0,128,32);c.fillStyle="#ffc2d9";
+    const g=c.createLinearGradient(0,0,0,32);g.addColorStop(0,"#8b4dff");g.addColorStop(.5,"#5a1fc4");g.addColorStop(1,"#3a1290");
+    c.fillStyle=g;c.fillRect(0,0,128,32);c.fillStyle="#ffcf4a";
     for(let x=-32;x<160;x+=32){c.beginPath();c.moveTo(x,32);c.lineTo(x+14,32);c.lineTo(x+30,0);c.lineTo(x+16,0);c.fill();}
   });
   private mat(color:number|string|T.Color,opts:Partial<T.MeshStandardMaterialParameters>={}){
@@ -130,7 +132,7 @@ export class Course {
     const tex=this.stripes.clone();tex.wrapS=T.RepeatWrapping;tex.repeat.set(Math.max(1,len/40),1);tex.needsUpdate=true;
     const bar=this.mesh(new T.CylinderGeometry(7,7,len,14),new T.MeshStandardMaterial({map:tex,roughness:.4,emissive:0x3a0820}),g,0,w.h-3,0);bar.rotation.z=Math.PI/2;
     for(const x of [-len/2,len/2]){ this.mesh(new T.CylinderGeometry(5,7,w.h,10),this.mat(RAIL),g,x,w.h/2,0); }
-    this.mesh(new T.BoxGeometry(len,3,12),this.mat(0xff3d7f,{emissive:0x55001f}),g,0,1.6,0);
+    this.mesh(new T.BoxGeometry(len,3,12),this.mat(0xffcf4a,{emissive:0x553300}),g,0,1.6,0);
   }
   private rail(w:Block){
     if(w.h<=20){ this.hurdle(w); return; }
@@ -294,10 +296,22 @@ export class Course {
     this.movers.push({gate:g,obj:box});
   }
   // Sliding wall: a striped block that sweeps across the track.
+  private hexTiles=canvasTexture(256,128,c=>{
+    // Glazed stone hex tiles with gold seams, like the floor of the arena.
+    c.fillStyle="#2a0f6e";c.fillRect(0,0,256,128);
+    const r=26,h=r*Math.sqrt(3);
+    const cols=["#5b1fc0","#7a2fd8","#b02a9a","#1f5fd0","#6a24cc"];
+    let k=0;
+    for(let y=-h;y<128+h;y+=h) for(let x=-r*2,i=0;x<256+r*2;x+=r*1.5,i++){
+      const cy=y+(i%2?h/2:0);
+      c.beginPath();for(let a=0;a<6;a++){const t=a*Math.PI/3;c.lineTo(x+r*.92*Math.cos(t),cy+r*.92*Math.sin(t));}c.closePath();
+      c.fillStyle=cols[(k++*7+i)%cols.length];c.fill();c.strokeStyle="#ffcf4a";c.lineWidth=2.5;c.stroke();
+    }
+  });
   private slider(g:Gate){
-    const tex=this.stripes.clone();tex.wrapS=T.RepeatWrapping;tex.repeat.set(Math.max(1,g.span/30),1);tex.needsUpdate=true;
+    const tex=this.hexTiles.clone();tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.repeat.set(Math.max(1,g.span/60),Math.max(1,g.height/60));tex.needsUpdate=true;
     const block=new T.Group();block.position.set(g.x??0,0,g.z);this.root.add(block);
-    this.mesh(new T.BoxGeometry(g.span*2,g.height,36),[this.mat(PINK),this.mat(PINK),this.mat(0xffc2d9),this.mat(PINK),new T.MeshStandardMaterial({map:tex,roughness:.45}),new T.MeshStandardMaterial({map:tex,roughness:.45})] as unknown as T.Material,block,0,g.height/2,0);
+    this.mesh(new T.BoxGeometry(g.span*2,g.height,36),[this.mat(PINK),this.mat(PINK),this.mat(0xffcf4a,{emissive:0x553300}),this.mat(PINK),new T.MeshStandardMaterial({map:tex,roughness:.5,emissive:0x2a0a66,emissiveIntensity:.4}),new T.MeshStandardMaterial({map:tex,roughness:.5,emissive:0x2a0a66,emissiveIntensity:.4})] as unknown as T.Material,block,0,g.height/2,0);
     this.movers.push({gate:g,obj:block});
   }
   private build(layout:Layout,gates:Gate[]){

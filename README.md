@@ -70,3 +70,7 @@
 ## Models
 Characters are built with `python3 build-royale.py <hero>` and then compressed with `./pack-models.sh` (meshopt, needs `@gltf-transform/cli`).
 After adding a character, start the server and run `node make-portraits.cjs` to refresh the menu portraits (public/art/portraits).
+
+## Музыка и звуки
+- Музыка: «Apple Cider Juiced!» — Zane Little Music, OpenGameArt, CC0 (public/audio/*.mp3 кроме sfx-*).
+- Звуки: Kenney Interface Sounds и Impact Sounds, CC0 (public/audio/sfx-*.mp3).

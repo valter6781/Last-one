@@ -430,7 +430,7 @@ function stepPrediction(now){
 let lastBeep=-1,myTile=-1;
 function sounds(data,me,was,prev){
   const sfx=window.lastOneSound; if(!sfx) return;
-  sfx.scene(data.lobby?"menu":"match");
+  sfx.scene(data.lobby?"menu":data.over?"results":data.race?"race"+((data.track||0)+1):"survive");
   const s=data.starts_in>0?Math.ceil(data.starts_in/30):0;
   if(s!==lastBeep){ if(s>0&&s<=3) sfx.play("beep"); else if(s===0&&lastBeep>0) sfx.play("go"); lastBeep=s; }
   if(!me||!was) return;

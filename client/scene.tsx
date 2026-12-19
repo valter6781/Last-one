@@ -848,7 +848,8 @@ class Arena3D {
     const push=(f.pulse??0)/10;
     const thrust=push>0?Math.sin(Math.PI*Math.pow(1-push,.44)):.0;
     const win=frame.over&&frame.winner===f.id;
-    const motion:Motion|undefined=rag?undefined:!f.alive || f.drop_ticks?"fall":win?"victory":f.hit_flash?"hit":f.dash_flash?"dash":push?"push":air?"jump":moving?"run":"idle";
+    // A hit throws you back (flailing, like a jump), it doesn't knock you flat.
+    const motion:Motion|undefined=rag?undefined:!f.alive || f.drop_ticks?"fall":win?"victory":f.hit_flash?"jump":f.dash_flash?"dash":push?"push":air?"jump":moving?"run":"idle";
     const next=motion?a.animation?.actions[motion]:undefined;
     if(motion && a.motion!==motion){
       if(next){
@@ -890,7 +891,7 @@ class Arena3D {
       a.rig.rotation.set(0,0,0);
       a.rig.scale.setScalar(1);
     } else {
-    a.rig.rotation.x=f.dash_flash?.55:f.hit_flash?-.32:push>0?.52*thrust:air?-.17+(.25*(1-air/24)):moving?.22:0;
+    a.rig.rotation.x=f.dash_flash?.55:f.hit_flash?-.18:push>0?.52*thrust:air?-.17+(.25*(1-air/24)):moving?.22:0;
     const stretch=air?1+.13*Math.sin(air/24*Math.PI):1;
     a.rig.scale.set(1/Math.sqrt(stretch),stretch,1/Math.sqrt(stretch));
     a.rig.rotation.z=win?Math.sin(step*2)*.16:moving?Math.sin(step)*.055:0;
@@ -1071,7 +1072,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-54";
+    runtime.src="game.js?v=land-55";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;
