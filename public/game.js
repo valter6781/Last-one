@@ -121,14 +121,32 @@ const track=byId("track");
 try{const t=localStorage.getItem("last-one-track");if(t!==null&&track.querySelector(`option[value="${t}"]`))track.value=t;}catch{}
 track.addEventListener("change",()=>{try{localStorage.setItem("last-one-track",track.value);}catch{}});
 // Room code prefix for a race on the chosen track: "run-" is track 1, "run2-"… the others.
-function raceCode(){ const t=Number(track.value)||0; return t?"run"+(t+1)+"-":"run-"; }
+// "🎲 Случайная" picks a track when you press Play.
+function trackNow(){ const t=Number(track.value)||0; return t<0?Math.floor(Math.random()*5):t; }
+function raceCode(){ const t=trackNow(); return t?"run"+(t+1)+"-":"run-"; }
+const TRACK_NAMES=["Классика","Конвейеры","Мигающие плиты","Стены-толкачи","Хаос"];
 function selectMode(){
   const race=mode.value==="race";
+  byId("mode-name").textContent=mode.value==="cup"?"🏆 Турнир":race?"🏁 Забег":"🌋 Выживание";
+  const t=Number(track.value)||0;
+  byId("mode-sub").textContent=(race?(t<0?"🎲 Случайная трасса":TRACK_NAMES[t])+" · ":"")+capacity.value+" игроков · сменить ›";
+  // The mode window mirrors the current choice.
+  document.querySelectorAll("#mode-pick [data-mode]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.mode===mode.value)));
+  document.querySelectorAll("#mode-pick [data-track]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.track===track.value)));
+  document.querySelectorAll("#mode-pick [data-size]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.size===capacity.value)));
+  byId("mode-pick").classList.toggle("race",race);
   byId("map-title").textContent=mode.value==="cup"?"Турнир · 3 раунда":race?"Полоса препятствий":"Три этажа";
   track.hidden=!race;
   document.querySelector(".mode").classList.toggle("race",race);
 }
 mode.addEventListener("change",()=>{try{localStorage.setItem("last-one-mode",mode.value);}catch{}selectMode();});
+track.addEventListener("change",selectMode);
+// Tap the mode card: one window with big buttons for mode, track and players.
+document.querySelector("#lobby .mode").addEventListener("click",e=>{ if(e.target.closest("select"))return; window.lastOneSound?.play("click"); byId("mode-pick").showModal(); });
+document.querySelectorAll("#mode-pick [data-mode]").forEach(b=>b.addEventListener("click",()=>{mode.value=b.dataset.mode;mode.dispatchEvent(new Event("change"));}));
+document.querySelectorAll("#mode-pick [data-track]").forEach(b=>b.addEventListener("click",()=>{track.value=b.dataset.track;track.dispatchEvent(new Event("change"));}));
+document.querySelectorAll("#mode-pick [data-size]").forEach(b=>b.addEventListener("click",()=>{capacity.value=b.dataset.size;capacity.dispatchEvent(new Event("change"));selectMode();}));
+byId("mode-go").addEventListener("click",()=>{byId("mode-pick").close();byId("lobby").requestSubmit();});
 selectMode();
 const initialRoom = /^[a-zA-Z0-9-]{1,24}$/.test(params.get("room") || "") ?
   params.get("room") : "pub"; // "Играть" joins the shared public room with real players
@@ -211,7 +229,7 @@ function predictionStep(x,y){
   if(pred.dive>0){pred.dive--; if(latest?.race && pred.air===0){dir[0]*=.3;dir[1]*=.3;}}
   if(Math.hypot(dir[0],dir[1])>.12){const l=Math.hypot(dir[0],dir[1]);pred.fx=dir[0]/l;pred.fy=dir[1]/l;}
   const inAir=pred.air>0||(me.air||0)>0, idle=dir[0]===0&&dir[1]===0;
-  const speed=(inAir?(latest?.race?5.6:6.85):5.45)*(me.slow>0?.5:1), acc=inAir?(idle?.145:.35):(idle?.6:.43);
+  const speed=(inAir?(latest?.race?5.6:6.85):5.45)*(me.slow>0?.5:me.haste>0?1.35:1), acc=inAir?(idle?.145:.35):(idle?.6:.43);
   pred.rx+=(dir[0]*speed-pred.rx)*acc; pred.ry+=(dir[1]*speed-pred.ry)*acc;
   pred.px=pred.x; pred.py=pred.y; pred.plift=pred.lift;
   // Fold server corrections in gradually instead of in visible steps.
@@ -603,7 +621,7 @@ byId("invite").addEventListener("click", () => {
   if(socket && socket.readyState < WebSocket.CLOSING) return;
   if(!isFriends()) room="f-"+randomCode();
   // Open the room on the map chosen in the menu (race + track, or the three floors).
-  pendingMap=mode.value==="race"?2+(Number(track.value)||0):1;
+  pendingMap=mode.value==="race"?2+trackNow():1;
   // Keep the room in the address, so a reload brings the host back into it.
   try{const u=new URL(location.href);u.searchParams.set("room",room);u.searchParams.set("size",capacity.value);history.replaceState(null,"",u);}catch{}
   byId("lobby").requestSubmit();
@@ -873,6 +891,7 @@ function showFighter(index) {
   pen.clearRect(0,0,100,100);
   pen.drawImage(portrait.canvas,37,10,142,142,0,0,100,100);
   byId("champion").textContent=portrait.label;
+  { const mv=window.lastOneMoves?.fx?.[index]; byId("champion-move").textContent=mv?mv.icon+" "+mv.name+" — "+mv.info:""; }
   byId("steps").replaceChildren(...portraits.map((_,i)=>{
     const dot=document.createElement("i");
     if(i===index)dot.className="current";
@@ -897,6 +916,9 @@ function updateLocks(){
     b.classList.toggle("locked",!owned);
     b.classList.toggle("pass",window.lastOneSeasonData?.fighter_prices?.[i]===-1);
     lock.hidden=owned; lock.textContent=owned?"":priceLabel(i);
+    // Your fighters come first, together; then the shop from cheapest to the pass ones.
+    const p=window.lastOneSeasonData?.fighter_prices?.[i];
+    b.style.order=String(owned?i:p===-1?900+i:100+Math.round((p||0)/100)*30+i);
   });
   // A fighter you no longer own (or never bought) is swapped for Худи.
   if(window.lastOneSeasonData && !ownsFighter(skin)){ skin=0; localStorage.setItem("last-one-skin",portraits[0].id); portraitSkin=-1; showFighter(0);
@@ -907,9 +929,10 @@ for (const [index, item] of portraits.entries()) {
   const button = document.createElement("button");
   button.type = "button";
   const mv=window.lastOneMoves?.fx?.[window.lastOneMoves.map[index]??0];
-  const move=document.createElement("span");move.className="move";move.textContent=mv?mv.icon+" "+mv.name:"";
+  const move=document.createElement("span");move.className="move";move.textContent=mv?mv.icon+" "+mv.name:"";move.title=mv?.info||"";
+  const info=document.createElement("span");info.className="move-info";info.textContent=mv?.info||"";
   const lock=document.createElement("span");lock.className="lock";lock.hidden=true;
-  button.append(item.canvas, item.label, move, lock);
+  button.append(item.canvas, item.label, move, info, lock);
   button.setAttribute("aria-pressed",String(skin === index));
   button.addEventListener("click",async()=>{
     if(!ownsFighter(index)){
@@ -945,7 +968,10 @@ window.addEventListener("hoodie-headset",event=>{
 
 for(const [id,delta] of [["prev",-1],["next",1]]){
   byId(id).addEventListener("click",()=>{
-    selector.children[(skin+delta+portraits.length)%portraits.length].click();
+    // The arrows flip through your own fighters only.
+    let next=skin;
+    for(let n=0;n<portraits.length;n++){ next=(next+delta+portraits.length)%portraits.length; if(ownsFighter(next))break; }
+    selector.children[next].click();
   });
 }
 window.addEventListener("keydown",event=>{
@@ -1038,3 +1064,25 @@ if(isFriends()){
     card.append(h,p,input,go);document.body.append(wrap);
   }
 }
+// Telegram's top bar: purse, shop and profile sit in one row between Telegram's own buttons
+// and never overlap, whatever the length of your name or your coin count.
+function fitTopRow(){
+  const html=document.documentElement;
+  const purse=byId("purse"), store=byId("store"), prof=document.querySelector("header .profile"), gear=byId("settings");
+  if(!prof) return;
+  if(!html.classList.contains("tg-bar") || document.body.classList.contains("in-match")){ store.style.left=""; prof.style.maxWidth=""; return; }
+  const p=purse.getBoundingClientRect();
+  store.style.setProperty("left",(p.right+8)+"px","important");
+  const s=store.getBoundingClientRect(), g=gear.getBoundingClientRect();
+  const room=g.left-10-(s.right+10);
+  prof.style.maxWidth=Math.max(120,room)+"px";
+  // Not enough room: the shop shows just its bag icon.
+  store.classList.toggle("icon-only",room<150);
+}
+new MutationObserver(fitTopRow).observe(byId("purse"),{childList:true,characterData:true,subtree:true});
+window.addEventListener("resize",()=>setTimeout(fitTopRow,50));
+setInterval(fitTopRow,1500);
+fitTopRow();
+
+// The menu is ready: fade the splash screen out.
+window.lastOneSplashDone?.();

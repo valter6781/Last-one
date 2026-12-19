@@ -402,3 +402,35 @@ body.in-match #options .leave-in-options{display:block}
 #skins button .lock{position:absolute;top:6px;right:6px;padding:3px 7px;border-radius:9px;background:#140c33e6;border:1px solid #ffd75a;color:#ffd75a;font-size:11px;font-weight:900}
 #skins button.locked canvas{filter:grayscale(.85) brightness(.55)}
 #skins button.pass .lock{border-color:#ff7ad9;color:#ff9be3}
+/* Mode window: big tappable cards instead of dropdowns. */
+#lobby .mode{cursor:pointer}
+#lobby .mode select{display:none!important}
+#lobby .mode #mode-name{display:block;font:900 clamp(15px,1.5vw,21px) "Segoe UI",sans-serif;color:#fff}
+#lobby .mode #mode-sub{display:block;font-style:normal;font-size:12px;font-weight:800;color:#8cfcf6;margin-top:2px}
+#mode-pick{width:min(640px,94vw)}
+#mode-pick .pick-modes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#mode-pick [data-mode]{display:grid;justify-items:center;gap:2px;padding:10px 8px;border-radius:14px;border:2px solid #6a54c8;background:#241858;color:#fff;text-align:center;min-height:0}
+#mode-pick [data-mode] i{font-style:normal;font-size:28px;line-height:1.1}
+#mode-pick [data-mode] b{font-size:16px}
+#mode-pick [data-mode] small{font-size:11px;color:#cfc3ff;line-height:1.25}
+#mode-pick .pick-label{margin:10px 0 6px;font-size:13px;color:#cfc3ff}
+#mode-pick:not(.race) .pick-tracks,#mode-pick:not(.race) .pick-tracks-label{display:none}
+#mode-pick .pick-tracks{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#mode-pick .pick-size{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#mode-pick [data-track],#mode-pick [data-size]{min-height:42px;border-radius:12px;border:2px solid #6a54c8;background:#241858;color:#fff;font-weight:800;font-size:14px}
+#mode-pick [aria-pressed=true]{border-color:#ffd75a!important;background:#3c2a8a!important;box-shadow:0 0 0 2px #ffd75a55}
+#mode-go{display:block;width:100%;margin-top:12px;min-height:48px;border-radius:14px;border:0;background:linear-gradient(#ffe284,#ffa611);color:#391e23;font-size:18px;font-weight:900}
+@media (max-height:430px){#mode-pick [data-mode] small{display:none}#mode-pick .pick-label{margin:6px 0 4px}}
+#skins button .move-info{display:block;font-size:10px;line-height:1.2;color:#cfc3ff;margin-top:2px;min-height:2.4em}
+#steps{display:none!important}
+#champion-move{font-size:clamp(12px,2.2dvh,16px);font-weight:900;color:#ffd75a;text-shadow:0 2px #29145f;margin-top:2px}
+html.tg-bar body.telegram:not(.in-match) header .profile{overflow:hidden;min-width:0}
+html.tg-bar body.telegram:not(.in-match) header .profile #nickname{min-width:0;text-overflow:ellipsis}
+#store.icon-only{font-size:0!important;gap:0!important;padding:4px 10px!important}
+#store.icon-only svg{width:24px}
+#mode-pick{border:1px solid #bda0ff;border-radius:20px;background:radial-gradient(ellipse at top,#3d287f,#141237 75%);color:#f9e7ff;padding:clamp(10px,2vw,18px);max-height:calc(100dvh - 12px);overflow-y:auto;box-shadow:0 25px 80px #080411b8}
+#mode-pick::backdrop{background:#0a0636b5;backdrop-filter:blur(6px)}
+#mode-pick .skin-heading{display:flex;justify-content:space-between;align-items:center;margin:0 0 8px}
+#mode-pick .skin-heading h2{margin:0;font-size:20px}
+#mode-pick .skin-heading button{min-width:40px;min-height:40px;border-radius:12px;border:1px solid #ffffff38;background:#241858;color:#fff;font-size:20px}
+html.tg-bar #mode-pick[open]{margin-top:calc(var(--tg-top) + 4px);max-height:calc(100dvh - var(--tg-top) - 10px)}

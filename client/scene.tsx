@@ -39,14 +39,31 @@ type ArenaAssets=Awaited<ReturnType<typeof loadArena>>;
 const WHITE=new T.Color(1,1,1);
 // Signature moves (same table as the server's MOVES / FIGHTER_MOVE): name, icon, colour, reach and cone.
 export const MOVE_FX=[
-  {name:"Толчок",icon:"💥",color:0xffc94d,reach:96,cone:0},{name:"Огонь",icon:"🔥",color:0xff5a14,reach:190,cone:.75},
-  {name:"Таран",icon:"🐂",color:0xffd23a,reach:110,cone:.6},{name:"Волна",icon:"🌊",color:0x39c6ff,reach:135,cone:0},
-  {name:"Паутина",icon:"🕸️",color:0xeef2ff,reach:230,cone:.9},{name:"Укус",icon:"🦷",color:0x7dff4a,reach:85,cone:.5},
-  {name:"Тень",icon:"🌀",color:0xa070ff,reach:72,cone:0},{name:"Хлопок",icon:"👏",color:0xfff2a0,reach:125,cone:.55},
-  {name:"Ядро",icon:"💣",color:0xffa040,reach:250,cone:.93},{name:"Пинок",icon:"🦶",color:0xff4fa8,reach:72,cone:.2},
-  {name:"Кожура",icon:"🍌",color:0xfff04a,reach:110,cone:0},{name:"Вой",icon:"🐺",color:0xb8c8ff,reach:150,cone:0},
+  {name:"Толчок",icon:"💥",color:0xffc94d,reach:96,cone:0,info:"Толкает всех рядом"},
+  {name:"Хлопок",icon:"👏",color:0xfff2a0,reach:125,cone:.55,info:"Мощный удар перед собой"},
+  {name:"Невесомость",icon:"🪐",color:0x9fe8ff,reach:145,cone:0,info:"Отталкивает и замедляет всех вокруг"},
+  {name:"Тень",icon:"🌀",color:0xa070ff,reach:72,cone:0,info:"Телепорт вперёд и удар"},
+  {name:"Рёв",icon:"🦖",color:0x9dff6a,reach:160,cone:.4,info:"Широкий рёв, сдувает тех, кто впереди"},
+  {name:"Ядро",icon:"💣",color:0xffa040,reach:250,cone:.93,info:"Самый дальний выстрел"},
+  {name:"Щит-таран",icon:"🛡️",color:0xffd23a,reach:110,cone:.6,info:"Рывок под щитом — тебя не столкнуть"},
+  {name:"Царапка",icon:"🐾",color:0xff4fa8,reach:72,cone:.2,info:"Очень сильно, но в упор"},
+  {name:"Кожура",icon:"🍌",color:0xfff04a,reach:110,cone:0,info:"Всех рядом заносит и замедляет"},
+  {name:"Прыть",icon:"🥕",color:0xff9a3a,reach:70,cone:0,info:"Толчок и ускорение на 2 секунды"},
+  {name:"Паутина",icon:"🕸️",color:0xeef2ff,reach:230,cone:.9,info:"Очень далеко, замедляет вдвое"},
+  {name:"Огонь",icon:"🔥",color:0xff5a14,reach:190,cone:.75,info:"Струя огня вперёд"},
+  {name:"Разряд",icon:"⚡",color:0x39c6ff,reach:135,cone:0,info:"Электро-волна во все стороны"},
+  {name:"Кря!",icon:"📢",color:0xfff7b0,reach:150,cone:0,info:"Оглушительное кря: толкает и тормозит"},
+  {name:"Вой",icon:"🐺",color:0xb8c8ff,reach:150,cone:0,info:"Замедляет всех в большом радиусе"},
+  {name:"Укус",icon:"🐍",color:0x7dff4a,reach:85,cone:.5,info:"Вблизи: толкает и замедляет"},
+  {name:"Объятия",icon:"🐻",color:0xffb27a,reach:120,cone:.3,info:"Притягивает соперника к себе"},
+  {name:"Вихрь",icon:"🍃",color:0x8dff9a,reach:95,cone:0,info:"Сильный вихрь и короткое ускорение"},
+  {name:"Цунами",icon:"🌊",color:0x2e9bff,reach:200,cone:.6,info:"Большая волна вперёд"},
+  {name:"Подкоп",icon:"⛏️",color:0xc8a070,reach:80,cone:0,info:"1,5 секунды неуязвим и толкает рядом"},
+  {name:"Бросок",icon:"🌑",color:0xc070ff,reach:90,cone:.7,info:"Длинный прыжок-рывок с ударом"},
+  {name:"Таран",icon:"🐂",color:0xff6a3a,reach:110,cone:.6,info:"Рывок вперёд, сносит всех на пути"},
+  {name:"Хватка",icon:"🐊",color:0x5aff7a,reach:140,cone:.6,info:"Хватает и тянет к себе"},
 ];
-export const FIGHTER_MOVE=[0,7,3,6,2,8,2,9,10,9,4,1,3,3,11,5,7,9,3,2,6,2,5];
+export const FIGHTER_MOVE=MOVE_FX.map((_,i)=>i);
 (window as any).lastOneMoves={fx:MOVE_FX,map:FIGHTER_MOVE};
 const FALL_VIEW=1900;
 // The next floor down is drawn darker so the floor you stand on reads clearly.
@@ -1106,7 +1123,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-61";
+    runtime.src="game.js?v=land-63";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

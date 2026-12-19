@@ -22,16 +22,63 @@
 <script>if(window.parent===window)document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>');</script>
 <link rel="apple-touch-icon" href="/art/logo.png">
 <title>LAST ONE</title>
-<link rel="stylesheet" href="style.css?v=land-61">
-<script type="module" src="scene.js?v=land-61"></script>
+<link rel="stylesheet" href="style.css?v=land-63">
+<script type="module" src="scene.js?v=land-63"></script>
 <link rel="stylesheet" href="/hall.css?v=10">
-<link rel="stylesheet" href="/season.css?v=land-61">
-<script src="/sound.js?v=land-61"></script>
-<script defer src="/orient.js?v=land-61"></script>
-<script defer src="/picker.js?v=land-61"></script>
-<script defer src="/season.js?v=land-61"></script>
+<link rel="stylesheet" href="/season.css?v=land-63">
+<script src="/sound.js?v=land-63"></script>
+<script defer src="/orient.js?v=land-63"></script>
+<script defer src="/picker.js?v=land-63"></script>
+<script defer src="/season.js?v=land-63"></script>
 </head>
 <body>
+<!-- Splash screen: shows at once, before the 3D engine and models load. -->
+<div id="splash" aria-label="Загрузка игры">
+  <style>
+    #splash{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;overflow:hidden;background:#140a3a;color:#fff;font-family:"Segoe UI",system-ui,sans-serif;transition:opacity .5s ease}
+    #splash.done{opacity:0;pointer-events:none}
+    #splash .bg{position:absolute;inset:-20px;background:url(/art/hall.webp) center/cover;filter:blur(6px) brightness(.45) saturate(1.3);transform:scale(1.06)}
+    #splash .glow{position:absolute;width:70vmin;height:70vmin;border-radius:50%;background:radial-gradient(#8b4dff88,#8b4dff00 65%);animation:sp-glow 2.4s ease-in-out infinite}
+    #splash .box{position:relative;display:grid;justify-items:center;gap:1.6vmin;width:min(560px,86vw)}
+    #splash .logo{width:min(46vmin,300px);filter:drop-shadow(0 8px 22px #0009);animation:sp-bob 2.2s ease-in-out infinite}
+    #splash .crew{display:flex;gap:1vmin;margin-top:-1vmin}
+    #splash .crew img{width:min(11vmin,64px);height:auto;filter:drop-shadow(0 4px 8px #0008);animation:sp-hop 1.2s ease-in-out infinite}
+    #splash .bar{width:100%;height:16px;border-radius:12px;background:#0c0628cc;border:2px solid #ffd75a;overflow:hidden;box-shadow:0 0 18px #ffd75a44}
+    #splash .bar i{display:block;height:100%;width:4%;border-radius:10px;background:linear-gradient(90deg,#ffb020,#ffe27a,#ffb020);background-size:200% 100%;animation:sp-shine 1.2s linear infinite;transition:width .3s ease}
+    #splash .row{display:flex;justify-content:space-between;width:100%;font-weight:900;font-size:14px;color:#ffe9a8}
+    #splash .tip{min-height:2.6em;text-align:center;font-weight:700;font-size:14px;color:#d8ccff;max-width:90%}
+    @keyframes sp-bob{50%{transform:translateY(-8px) scale(1.02)}}
+    @keyframes sp-hop{50%{transform:translateY(-7px)}}
+    @keyframes sp-glow{50%{transform:scale(1.12);opacity:.7}}
+    @keyframes sp-shine{to{background-position:-200% 0}}
+    @media (max-height:430px){#splash .logo{width:34vmin}#splash .crew img{width:9vmin}}
+  </style>
+  <div class="bg"></div><div class="glow"></div>
+  <div class="box">
+    <img class="logo" src="/art/logo.png" alt="LAST ONE">
+    <div class="crew"><img src="/art/portraits/hoodie.webp?v=6" alt=""><img src="/art/portraits/dragon.webp?v=6" alt="" style="animation-delay:.15s"><img src="/art/portraits/cat.webp?v=6" alt="" style="animation-delay:.3s"><img src="/art/portraits/bull.webp?v=6" alt="" style="animation-delay:.45s"><img src="/art/portraits/spider.webp?v=6" alt="" style="animation-delay:.6s"></div>
+    <div class="row"><span id="splash-text">Загружаем арену…</span><span id="splash-pct">0%</span></div>
+    <div class="bar"><i id="splash-bar"></i></div>
+    <p class="tip" id="splash-tip">Сделай двойной прыжок — сальто перелетает дальше</p>
+  </div>
+  <script>
+  (function(){
+    var tips=["Сделай двойной прыжок — сальто перелетает дальше","У каждого бойца свой приём: огонь, паутина, таран…","Треснувшая плитка скоро упадёт — уходи с неё","Падаешь с трассы? Жми прыжок — успеешь спастись","Забирай подарок каждый день — он растёт неделю","Зови друзей: кнопка «Друзья» в меню"];
+    var t=0,p=4,steps=["Загружаем арену…","Будим бойцов…","Разогреваем лаву…","Почти готово…"];
+    var bar=document.getElementById("splash-bar"),pct=document.getElementById("splash-pct"),txt=document.getElementById("splash-text"),tip=document.getElementById("splash-tip");
+    tip.textContent=tips[Math.floor(Math.random()*tips.length)];
+    var shown=Date.now();
+    window.lastOneSplash=function(v){ p=Math.max(p,Math.min(100,v)); bar.style.width=p+"%"; pct.textContent=Math.round(p)+"%"; txt.textContent=steps[Math.min(3,Math.floor(p/26))]; };
+    var timer=setInterval(function(){ window.lastOneSplash(p+(92-p)*0.06); if(++t%10===0) tip.textContent=tips[(tips.indexOf(tip.textContent)+1)%tips.length]; },250);
+    window.lastOneSplashDone=function(){
+      var wait=Math.max(0,1200-(Date.now()-shown));
+      setTimeout(function(){ clearInterval(timer); window.lastOneSplash(100); setTimeout(function(){ var s=document.getElementById("splash"); s.classList.add("done"); setTimeout(function(){s.remove();},600); },250); },wait);
+    };
+    // Never stay stuck on the splash.
+    setTimeout(function(){ window.lastOneSplashDone(); },25000);
+  })();
+  </script>
+</div>
 <main>
   <header>
     <h1><img class="logo" src="art/logo.png" alt="LAST ONE"></h1>
@@ -94,10 +141,10 @@
     <div id="hero-turn" aria-label="Повернуть бойца"><span id="hero-loading" aria-label="Загрузка бойца"></span></div>
     <button id="prev" type="button" aria-label="Предыдущий боец"><svg viewBox="0 0 24 24"><path d="m15 3-9 9 9 9"/></svg></button>
     <button id="next" type="button" aria-label="Следующий боец"><svg viewBox="0 0 24 24"><path d="m9 3 9 9-9 9"/></svg></button>
-    <div class="hero-title"><strong id="champion">Худи</strong><div id="steps"></div></div>
+    <div class="hero-title"><strong id="champion">Худи</strong><div id="champion-move"></div><div id="steps"></div></div>
     <div class="mode">
       <img src="/art/map-lava-hex.png" alt="">
-      <span><small id="map-title">Три этажа</small><select id="mode" aria-label="Режим игры"><option value="survive">Выживание</option><option value="race">Забег</option><option value="cup">🏆 Турнир</option></select><select id="track" aria-label="Трасса"><option value="0">1 · Классика</option><option value="1">2 · Конвейеры</option><option value="2">3 · Мигающие плиты</option><option value="3">4 · Стены-толкачи</option><option value="4">5 · Хаос</option></select></span>
+      <span><small id="map-title">Три этажа</small><b id="mode-name">Выживание</b><em id="mode-sub">8 игроков · сменить ›</em><select id="mode" aria-label="Режим игры"><option value="survive">Выживание</option><option value="race">Забег</option><option value="cup">🏆 Турнир</option></select><select id="track" aria-label="Трасса"><option value="0">1 · Классика</option><option value="1">2 · Конвейеры</option><option value="2">3 · Мигающие плиты</option><option value="3">4 · Стены-толкачи</option><option value="4">5 · Хаос</option><option value="-1">🎲 Случайная</option></select></span>
       <select id="capacity" aria-label="Число игроков"><option value="4">4 игрока</option><option value="8" selected>8 игроков</option><option value="20">20 игроков</option></select>
     </div>
     <button type="submit" id="start-game">Играть <svg viewBox="0 0 40 40"><path d="m5 5 15 15L5 35h10l15-15L15 5zm16 0 15 15-15 15h5l14-15L26 5z"/></svg></button>
@@ -150,6 +197,22 @@
       <div class="actions"><button type="button" id="skill" hidden disabled>Щит</button><button id="jump" type="button" disabled>Прыжок</button><button id="push" type="button" disabled>Толчок</button><button id="dash" type="button" disabled>Нырок</button></div>
     </footer>
   </div>
+  <dialog id="mode-pick">
+    <form method="dialog" class="skin-heading"><h2>Режим и карта</h2><button aria-label="Закрыть">×</button></form>
+    <div class="pick-modes">
+      <button type="button" data-mode="survive"><i>🌋</i><b>Выживание</b><small>Три этажа рушащихся плит. Последний на ногах побеждает</small></button>
+      <button type="button" data-mode="race"><i>🏁</i><b>Забег</b><small>Полоса препятствий. Добеги первым</small></button>
+      <button type="button" data-mode="cup"><i>🏆</i><b>Турнир</b><small>Забег, полуфинал и финал — до чемпиона</small></button>
+    </div>
+    <h3 class="pick-label pick-tracks-label">Трасса</h3>
+    <div class="pick-tracks">
+      <button type="button" data-track="0">🏁 Классика</button><button type="button" data-track="1">⏩ Конвейеры</button><button type="button" data-track="2">✨ Мигающие</button>
+      <button type="button" data-track="3">🧱 Толкачи</button><button type="button" data-track="4">🌪️ Хаос</button><button type="button" data-track="-1">🎲 Случайная</button>
+    </div>
+    <h3 class="pick-label">Игроков</h3>
+    <div class="pick-size"><button type="button" data-size="4">4</button><button type="button" data-size="8">8</button><button type="button" data-size="20">20</button></div>
+    <button type="button" id="mode-go">Играть »</button>
+  </dialog>
   <dialog id="skin-picker">
     <form method="dialog" class="skin-heading">
       <h2>Выбор бойца</h2><button type="submit" aria-label="Закрыть выбор">Закрыть</button>
