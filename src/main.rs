@@ -20,7 +20,7 @@ mod royale_tests {
         let mut game=Match::new(4);
         game.starts_in=0;
         for (i,f) in game.fighters.iter_mut().enumerate() {
-            f.bot=false; f.x=36.0*i as f32;f.y=0.0;
+            f.bot=false; f.skin=0; f.x=36.0*i as f32;f.y=0.0;
         }
         game
     }
@@ -50,6 +50,16 @@ mod royale_tests {
         grounded.fighters[0].input.push=1;
         grounded.step();
         assert!(grounded.fighters[1].velocity[0]>10.0);
+    }
+    #[test]
+    fn dragon_fire_hits_ahead_not_behind_and_web_slows(){
+        let fire=|x:f32,skin:u8|{ let mut g=duel();
+            g.fighters[0].skin=skin; g.fighters[0].facing=[1.,0.]; g.fighters[0].input.push=1; g.fighters[1].x=x;
+            g.step(); (g.fighters[1].velocity[0],g.fighters[1].hit_flash,g.fighters[1].slow) };
+        assert!(fire(150.,11).0>8.,"fire throws the one in front");
+        assert_eq!(fire(-150.,11).1,0,"nobody behind is hit");
+        assert!(fire(200.,10).2>40,"the web slows the target");
+        assert!(FIGHTER_MOVE.len()==SKINS as usize);
     }
     #[test]
     fn two_taps_in_one_tick_still_flip(){
@@ -415,6 +425,9 @@ struct Fighter {
     run: [f32;2],
     #[serde(skip_serializing_if = "is_default")]
     pulse: u8,
+    // Slowed by a web, a bite, a banana peel or a howl (ticks left).
+    #[serde(skip_serializing_if = "is_default")]
+    slow: u8,
     #[serde(skip)]
     velocity: [f32; 2],
     #[serde(skip)]
@@ -468,7 +481,7 @@ impl Fighter {
         let (x, y) = tile_center(q, r);
         let elevation = 0.0;
         Self { id, bot, alive: true, x, y, air: 0, flip:false, queued_flip:0, rescue:false, pushed_by:None, knocks:0, settle:0, lift:0., flip_origin:0., elevation,
-            layer:0, drop_ticks:0, skill:0,recharge:0,shield:0,flash:0,last_skill:0,last_start:0,drop_to:None,bot_dir:[0.;2],bot_goal:[0.;2],bot_think:0,bot_pause:0,bot_pace:1., place:0, checkpoint:0, cooldown: 0, pulse: 0, velocity: [0.0; 2], slot, input: Input::default(), last_push: 0, last_jump: 0,
+            layer:0, drop_ticks:0, skill:0,recharge:0,shield:0,flash:0,last_skill:0,last_start:0,drop_to:None,bot_dir:[0.;2],bot_goal:[0.;2],bot_think:0,bot_pause:0,bot_pace:1., place:0, checkpoint:0, cooldown: 0, pulse: 0, slow: 0, velocity: [0.0; 2], slot, input: Input::default(), last_push: 0, last_jump: 0,
             last_dash: 0, facing: [0.0, -1.0], dash_cooldown: 0, dash_flash: 0,
             hit_flash: 0, skin: if bot { ((slot*3+1) as u8) % SKINS } else { 0 },
             name:NAMES[slot].into(),flag:FLAGS[slot%FLAGS.len()].into(),grace:3,run:[0.0;2] }
@@ -659,6 +672,28 @@ fn turn_towards(from:[f32;2],to:[f32;2],max:f32)->[f32;2]{
     let a=a+d.clamp(-max,max);
     [a.cos(),a.sin()]
 }
+
+/// Signature moves: every fighter's "push" button does its own thing.
+/// (name, cooldown ticks, reach, cone: 0 = all around else cos of the half-angle, impulse, slow ticks,
+///  self dash, blink distance)
+#[derive(Clone,Copy)]
+pub struct Move{ pub cooldown:u16, pub reach:f32, pub cone:f32, pub impulse:f32, pub slow:u8, pub dash:f32, pub blink:f32 }
+pub const MOVES:[Move;12]=[
+    Move{cooldown:72, reach:96., cone:0.,  impulse:0.,  slow:0, dash:0., blink:0.},  // 0 Толчок (classic)
+    Move{cooldown:110,reach:190.,cone:0.75,impulse:16., slow:0, dash:0., blink:0.},  // 1 Огонь
+    Move{cooldown:100,reach:110.,cone:0.6, impulse:19., slow:0, dash:15.,blink:0.},  // 2 Таран
+    Move{cooldown:110,reach:135.,cone:0.,  impulse:14., slow:0, dash:0., blink:0.},  // 3 Волна
+    Move{cooldown:120,reach:230.,cone:0.9, impulse:3.,  slow:75,dash:0., blink:0.},  // 4 Паутина
+    Move{cooldown:90, reach:85., cone:0.5, impulse:10., slow:45,dash:0., blink:0.},  // 5 Укус
+    Move{cooldown:110,reach:72., cone:0.,  impulse:13., slow:0, dash:0., blink:90.}, // 6 Тень
+    Move{cooldown:95, reach:125.,cone:0.55,impulse:21., slow:0, dash:0., blink:0.},  // 7 Хлопок
+    Move{cooldown:120,reach:250.,cone:0.93,impulse:17., slow:0, dash:0., blink:0.},  // 8 Ядро
+    Move{cooldown:85, reach:72., cone:0.2, impulse:25., slow:0, dash:0., blink:0.},  // 9 Пинок
+    Move{cooldown:120,reach:110.,cone:0.,  impulse:5.,  slow:65,dash:0., blink:0.},  // 10 Кожура
+    Move{cooldown:130,reach:150.,cone:0.,  impulse:4.,  slow:50,dash:0., blink:0.},  // 11 Вой
+];
+/// Which move each fighter has (characters.json order).
+pub const FIGHTER_MOVE:[u8;23]=[0,7,3,6,2,8,2,9,10,9,4,1,3,3,11,5,7,9,3,2,6,2,5];
 
 fn unit(x: f32, y: f32) -> [f32; 2] {
     let length = x.hypot(y).max(1.0);
@@ -1131,7 +1166,7 @@ impl Match {
             if fighter.input.skill!=fighter.last_skill && fighter.drop_ticks==0 && fighter.recharge==0{
                 match fighter.skill{
                     1=>{fighter.shield=90;fighter.recharge=660;}
-                    2=>{fighter.flash=13;fighter.recharge=750;pushes.push((index,true));}
+                    2=>{fighter.flash=13;fighter.recharge=750;pushes.push((index,255u8));}
                     3=>{
                         fighter.flash=10;fighter.recharge=540;
                         fighter.x+=fighter.facing[0]*124.;
@@ -1168,13 +1203,22 @@ impl Match {
             fighter.lift=(std::f32::consts::PI*t).sin().max(0.)*(if fighter.flip {74.}else{JUMP_HEIGHT})
                 +if fighter.flip {t*fighter.flip_origin}else{0.};
             if push && fighter.flash==0 && fighter.drop_ticks==0 && fighter.cooldown == 0 {
-                fighter.cooldown = 72;
+                let kind=FIGHTER_MOVE[(fighter.skin as usize).min(FIGHTER_MOVE.len()-1)];
+                let m=MOVES[kind as usize];
+                fighter.cooldown = m.cooldown;
                 fighter.pulse = 10;
-                pushes.push((index,false));
+                if m.dash>0. { fighter.velocity[0]+=fighter.facing[0]*m.dash; fighter.velocity[1]+=fighter.facing[1]*m.dash; }
+                // Shadow step: a short blink forward (on the course just a quick dash, so it can't skip traps).
+                if m.blink>0. {
+                    if self.race { fighter.velocity[0]+=fighter.facing[0]*12.; fighter.velocity[1]+=fighter.facing[1]*12.; }
+                    else { fighter.x+=fighter.facing[0]*m.blink; fighter.y+=fighter.facing[1]*m.blink; }
+                }
+                pushes.push((index,kind));
             }
             // While lying on your belly after a dive you only steer a little.
             let direction=if dive_cd<105 && fighter.dash_cooldown+14>dive_cd && fighter.air==0 {[direction[0]*0.3,direction[1]*0.3]} else {direction};
-            let speed=if fighter.air>0 {air_speed} else {5.45};
+            fighter.slow=fighter.slow.saturating_sub(1);
+            let speed=(if fighter.air>0 {air_speed} else {5.45})*if fighter.slow>0 {0.5} else {1.};
             let acceleration = if fighter.air>0 {if direction==[0.0;2] {0.145} else {0.35}} else if direction == [0.0;2] {0.60} else {0.43};
             for axis in 0..2 {
                 fighter.run[axis] += (direction[axis]*speed - fighter.run[axis])*acceleration;
@@ -1183,28 +1227,36 @@ impl Match {
             fighter.y += fighter.run[1] + fighter.velocity[1];
             fighter.velocity = [fighter.velocity[0] * 0.87, fighter.velocity[1] * 0.87];
         }
-        for (index,strong) in pushes {
+        for (index,kind) in pushes {
             // A player sees themself a little ahead of where the server has them (prediction),
             // so a human push reaches a bit further and starts slightly in front of them.
+            let strong=kind==255;
             let human=!self.fighters[index].bot;
-            let radius=if strong{148.}else if human{96.}else{76.};
+            let m=if strong {MOVES[0]} else {MOVES[kind as usize]};
+            let radius=if strong{148.}else if kind==0 {if human{96.}else{76.}} else {m.reach};
             let lead=if human && !strong {14.} else {0.};
             let pusher=self.fighters[index].id;
             let source=&self.fighters[index];
-            let (x, y) = (source.x+source.facing[0]*lead, source.y+source.facing[1]*lead);
+            let facing=source.facing;
+            let (x, y) = (source.x+facing[0]*lead, source.y+facing[1]*lead);
             let source_height=altitude(&self.fighters[index]);
             for (other_index, other) in self.fighters.iter_mut().enumerate() {
                 if index == other_index || other.shield>0 || other.place>0 || other.drop_ticks>0 || !other.alive { continue; }
                 let (dx, dy) = (other.x - x, other.y - y);
                 let distance = dx.hypot(dy);
-                if distance < radius && (source_height-altitude(other)).abs()<31.0 {
-                    let impulse=if strong{23.}else{11.0+8.0*(1.0-distance/radius)};
-                    let direction = if distance < 0.1 { [1.0, 0.0] } else { unit(dx, dy) };
-                    other.hit_flash = 12;
-                    other.pushed_by=Some((pusher,self.tick));
-                    other.velocity[0] += direction[0] * impulse;
-                    other.velocity[1] += direction[1] * impulse;
-                }
+                if distance >= radius || (source_height-altitude(other)).abs()>=31.0 { continue; }
+                let direction = if distance < 0.1 { facing } else { unit(dx, dy) };
+                // Cone moves only hit what is in front of you.
+                if !strong && m.cone>0. && distance>12. && direction[0]*facing[0]+direction[1]*facing[1] < m.cone { continue; }
+                let impulse=if strong{23.}else if kind==0 {11.0+8.0*(1.0-distance/radius)} else {m.impulse*(0.75+0.25*(1.0-distance/radius))};
+                // Fire and cannonballs push along your aim, the others away from you.
+                let along=!strong && m.cone>0.7;
+                let push_dir=if along {[facing[0]*0.7+direction[0]*0.3,facing[1]*0.7+direction[1]*0.3]} else {direction};
+                other.hit_flash = 12;
+                other.pushed_by=Some((pusher,self.tick));
+                if !strong && m.slow>0 { other.slow=other.slow.max(m.slow); }
+                other.velocity[0] += push_dir[0] * impulse;
+                other.velocity[1] += push_dir[1] * impulse;
             }
         }
         resolve_fighter_contacts(&mut self.fighters);
@@ -1392,6 +1444,7 @@ async fn play(mut socket: WebSocket, lobby: Shared, capacity: usize, code: Strin
             return;
         }
         let skill=lobby.season.ability(&profile.guest);
+        let owns_skin=lobby.season.owns(&profile.guest,profile.skin.min(SKINS-1));
         let room = lobby.rooms.entry(key.clone()).or_insert_with(|| {
             let mut game = if let Some(t)=race_track(&code){ let mut g=Match::race_on(capacity,t); g.track=t as u8; g }
                 else if code.starts_with("cup-"){ Match::new(capacity).cup() }
@@ -1416,7 +1469,9 @@ async fn play(mut socket: WebSocket, lobby: Shared, capacity: usize, code: Strin
             let mut fighter = Fighter::new(id, false, slot, capacity == LARGE_CAPACITY);
             if room.game.race{course::start(&mut fighter);}
             fighter.skill=skill;
-            fighter.skin = profile.skin.min(SKINS-1);
+            let wanted=profile.skin.min(SKINS-1);
+            // Locked fighters fall back to Худи (the server checks what you own).
+            fighter.skin = if owns_skin { wanted } else { 0 };
             fighter.name=nickname(&profile.name);
             fighter.flag=if FLAGS.contains(&profile.flag.as_str()) { profile.flag } else { "XX".into() };
             fighter.alive = room.game.starts_in > 0;

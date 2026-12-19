@@ -19,7 +19,7 @@ type Snapshot = {tick:number;tiles:Tile[];fighters:Fighter[];over?:boolean;winne
 type Frame = {gateTick?:number;race?:boolean;gates?:Gate[];finish?:number;course?:Layout|null;capacity?:number;tiles:Tile[];tick:number;fighters:Fighter[];previous?:Snapshot|null;alpha:number;now:number;winner?:number|null;over?:boolean;you?:number};
 type Joint = {node:T.Object3D;rest:T.Quaternion;kind:"arm"|"leg"|"head"|"spine";side:number;ax:number;az:number;vx:number;vz:number};
 type Rag = {kind:"die"|"drop";t:number;px:number;py:number;pz:number;vx:number;vy:number;vz:number;rx:number;rz:number;wx:number;wz:number;sunk?:number};
-type Actor = {asset?:unknown;diveAt?:number;lastDash?:number;joints:Joint[];rag?:Rag;landed?:number;hitSeen?:number;tilt:[number,number];trail:T.Group;bubble:T.Mesh;root:T.Group;rig:T.Group;limbs:T.Group[];angle:number;fall?:number;seenAlive:boolean;wave:T.Mesh;skin:number;animation?:ReturnType<typeof makeActions>;motion?:Motion;action?:T.AnimationAction};
+type Actor = {fx?:T.Mesh;asset?:unknown;diveAt?:number;lastDash?:number;joints:Joint[];rag?:Rag;landed?:number;hitSeen?:number;tilt:[number,number];trail:T.Group;bubble:T.Mesh;root:T.Group;rig:T.Group;limbs:T.Group[];angle:number;fall?:number;seenAlive:boolean;wave:T.Mesh;skin:number;animation?:ReturnType<typeof makeActions>;motion?:Motion;action?:T.AnimationAction};
 type ModelPart = {mesh:T.Mesh;matrix:T.Matrix4};
 type TileBatch = {mesh:T.InstancedMesh;matrix:T.Matrix4};
 
@@ -37,6 +37,17 @@ function clonePart(part:ModelPart){
 
 type ArenaAssets=Awaited<ReturnType<typeof loadArena>>;
 const WHITE=new T.Color(1,1,1);
+// Signature moves (same table as the server's MOVES / FIGHTER_MOVE): name, icon, colour, reach and cone.
+export const MOVE_FX=[
+  {name:"Толчок",icon:"💥",color:0xffc94d,reach:96,cone:0},{name:"Огонь",icon:"🔥",color:0xff5a14,reach:190,cone:.75},
+  {name:"Таран",icon:"🐂",color:0xffd23a,reach:110,cone:.6},{name:"Волна",icon:"🌊",color:0x39c6ff,reach:135,cone:0},
+  {name:"Паутина",icon:"🕸️",color:0xeef2ff,reach:230,cone:.9},{name:"Укус",icon:"🦷",color:0x7dff4a,reach:85,cone:.5},
+  {name:"Тень",icon:"🌀",color:0xa070ff,reach:72,cone:0},{name:"Хлопок",icon:"👏",color:0xfff2a0,reach:125,cone:.55},
+  {name:"Ядро",icon:"💣",color:0xffa040,reach:250,cone:.93},{name:"Пинок",icon:"🦶",color:0xff4fa8,reach:72,cone:.2},
+  {name:"Кожура",icon:"🍌",color:0xfff04a,reach:110,cone:0},{name:"Вой",icon:"🐺",color:0xb8c8ff,reach:150,cone:0},
+];
+export const FIGHTER_MOVE=[0,7,3,6,2,8,2,9,10,9,4,1,3,3,11,5,7,9,3,2,6,2,5];
+(window as any).lastOneMoves={fx:MOVE_FX,map:FIGHTER_MOVE};
 const FALL_VIEW=1900;
 // The next floor down is drawn darker so the floor you stand on reads clearly.
 const BELOW=new T.Color(.34,.3,.42);
@@ -289,7 +300,16 @@ class Arena3D {
       const node=object.getObjectByName(name);
       if(node) joints.push({node,rest:node.quaternion.clone(),kind,side,ax:0,az:0,vx:0,vz:0});
     }
-    return {joints,tilt:[0,0],trail:this.makeTrail(),root,rig,bubble,limbs,angle:0,seenAlive:false,wave,skin,animation};
+    // Cone moves (fire, web, cannonball…) flash a fan in front of the fighter.
+    const mv=MOVE_FX[FIGHTER_MOVE[skin]??0];
+    let fx:T.Mesh|undefined;
+    if(mv.cone>0){
+      const half=Math.acos(mv.cone);
+      const geo=new T.CircleGeometry(1,28,Math.PI/2-half,2*half);geo.rotateX(Math.PI/2);
+      fx=new T.Mesh(geo,new T.MeshBasicMaterial({color:mv.color,transparent:true,opacity:0,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending}));
+      fx.visible=false;this.scene.add(fx);
+    }
+    return {fx,joints,tilt:[0,0],trail:this.makeTrail(),root,rig,bubble,limbs,angle:0,seenAlive:false,wave,skin,animation};
   }
 
   setHeadset(show:boolean){
@@ -733,6 +753,7 @@ class Arena3D {
     actor.animation?.mixer.stopAllAction();
     if(actor.animation) actor.animation.mixer.uncacheRoot(actor.animation.mixer.getRoot());
     this.scene.remove(actor.root,actor.wave,actor.trail);
+    if(actor.fx){this.scene.remove(actor.fx);actor.fx.geometry.dispose();(actor.fx.material as T.Material).dispose();}
     ((actor.trail.children[0] as T.Mesh).material as T.Material).dispose();
     actor.bubble.geometry.dispose();
     (actor.bubble.material as T.Material).dispose();
@@ -962,13 +983,24 @@ class Arena3D {
       a.wave.position.set(a.root.position.x,floor+5,a.root.position.z);
       const hit=f.hit_flash??0,dash=f.dash_flash??0;
       const wave=a.wave.material as T.MeshBasicMaterial;
-      wave.color.setHex(pulse?0xffc94d:dash?0x39faff:0xff554d);
-      a.wave.scale.setScalar(pulse?78-pulse*5:dash?39-dash*2:33-hit*1.1);
+      const mv=MOVE_FX[FIGHTER_MOVE[f.skin??0]??0];
+      wave.color.setHex(pulse?mv.color:dash?0x39faff:0xff554d);
+      a.wave.scale.setScalar(pulse?(mv.cone>0?40:mv.reach)*(1-pulse*.065):dash?39-dash*2:33-hit*1.1);
       wave.opacity=pulse?pulse*.082:dash?dash*.08:hit*.051;
       if(f.flash){
         wave.color.setHex(f.skill===2?0xffb31f:0x57ffff);
         a.wave.scale.setScalar(f.skill===2?155-f.flash*10:28+f.flash*2);
         wave.opacity=f.flash*.071;
+      }
+    }
+    if(a.fx){
+      const p=f.alive?(f.pulse??0):0, mv=MOVE_FX[FIGHTER_MOVE[f.skin??0]??0];
+      a.fx.visible=p>0;
+      if(p>0){
+        a.fx.position.set(a.root.position.x,floor+14,a.root.position.z);
+        a.fx.rotation.set(0,a.angle,0);
+        a.fx.scale.setScalar(mv.reach*(1.08-p*.05));
+        (a.fx.material as T.MeshBasicMaterial).opacity=Math.min(.55,p*.07);
       }
     }
     const shadow=this.shadows.get(a.root.id);
@@ -1074,7 +1106,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-60";
+    runtime.src="game.js?v=land-61";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

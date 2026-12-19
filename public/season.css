@@ -393,3 +393,12 @@ body:not(.race-match) #round-hud #round-clock{display:none}
 .match-top-actions #camera-home,.match-top-actions #match-invite,.match-top-actions #leave-match{display:none!important}
 #options .leave-in-options{display:none;width:100%;margin-top:12px;padding:12px;border-radius:12px;border:0;background:#c0392b;color:#fff;font-weight:900;font-size:15px}
 body.in-match #options .leave-in-options{display:block}
+/* Signature move icon on the push button. */
+#push[data-icon]::before{background-image:none!important;content:attr(data-icon);display:grid;place-items:center;font-size:24px;line-height:1}
+.in-match #push[data-icon]::before{font-size:28px}
+/* Fighter picker: locked fighters, prices, moves. */
+#skins button{position:relative}
+#skins button .move{display:block;font-size:11px;font-weight:800;color:#ffd75a;margin-top:2px}
+#skins button .lock{position:absolute;top:6px;right:6px;padding:3px 7px;border-radius:9px;background:#140c33e6;border:1px solid #ffd75a;color:#ffd75a;font-size:11px;font-weight:900}
+#skins button.locked canvas{filter:grayscale(.85) brightness(.55)}
+#skins button.pass .lock{border-color:#ff7ad9;color:#ff9be3}

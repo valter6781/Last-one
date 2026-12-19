@@ -19,6 +19,11 @@ fn level_of(xp:u32)->u32{ let mut l=0; while l<MAX_LEVEL && xp>=LEVEL_STEP*(l+1)
 fn level_reward(level:u32)->u32{ [20,30,40][((level.max(1)-1)%3) as usize] }
 const GOALS:[u32;5]=[1,5,3,3,1];
 const XP:[u32;5]=[60,45,40,40,75];
+// Fighters: four are free; the rest cost coins (0 = free, u32::MAX = only from the pass).
+// Index order is characters.json. Common 2 000, rare 3 500, epic 5 000 (weeks of play each).
+pub const FIGHTER_PRICES:[u32;23]=[0,0,2000,3500,3500,2000,3500,0,3500,0,5000,u32::MAX,u32::MAX,2000,3500,5000,2000,2000,5000,2000,u32::MAX,3500,5000];
+// Pass steps that also unlock a pass-only fighter: step 5 Кибер-кид, 10 Пантера, 15 Дракон Кун.
+pub const PASS_FIGHTERS:[(usize,u8);3]=[(4,12),(9,20),(14,11)];
 const REWARDS:[u32;15]=[100,150,200,150,300,200,250,250,350,400,300,400,500,600,1000];
 
 fn day()->u64{SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()/86400}
@@ -33,6 +38,8 @@ struct ResultRow{place:usize,size:usize,seconds:u32,points:u32,xp:u32,win:bool,s
 #[serde(default)]
 struct Player{
     premium:bool,owned:[bool;3],equipped:u8, milestones:[bool;2],played:u64,
+    // Fighters bought or won (beyond the free ones).
+    fighters:Vec<u8>,
     name:String,flag:String,skin:u8,points:u32,wins:u32,rounds:u32,xp:u32,coins:u32,
     date:u64,actions:[u32;5],daily:[bool;5],rewards:[bool;15],history:Vec<ResultRow>,
     // Player levels already paid out.
@@ -64,6 +71,10 @@ impl Player{
                 }
                 self.coins-=PRICES[i];
             }
+            "fighter" if i<FIGHTER_PRICES.len() && FIGHTER_PRICES[i]!=0 && FIGHTER_PRICES[i]!=u32::MAX
+                && !self.fighters.contains(&(i as u8)) && self.coins>=FIGHTER_PRICES[i]=>{
+                self.coins-=FIGHTER_PRICES[i];self.fighters.push(i as u8);
+            }
             "equip" if i==0 || (i<=3 && self.owned[i-1])=>{self.equipped=i as u8;}
 
             "task" if i<GOALS.len() && self.actions[i]>=GOALS[i] && !self.daily[i]=>{
@@ -82,6 +93,7 @@ impl Player{
             }
             "pass" if self.premium && i<REWARDS.len() && self.xp>=PASS_STEP*(i as u32+1) && !self.rewards[i]=>{
                 self.rewards[i]=true;self.coins+=REWARDS[i];
+                if let Some(&(_,f))=PASS_FIGHTERS.iter().find(|(s,_)|*s==i) { if !self.fighters.contains(&f){self.fighters.push(f);} }
             }
             _=>return false
         }
@@ -145,6 +157,10 @@ impl Season{
         });
         Self{players,saver:Some(saver),..Default::default()}
     }
+    /// May this player play this fighter? Free ones always; the rest once bought or won.
+    pub fn owns(&self,key:&str,skin:u8)->bool{
+        FIGHTER_PRICES.get(skin as usize)==Some(&0) || self.players.get(key).is_some_and(|p|p.fighters.contains(&skin))
+    }
     pub fn ability(&self,key:&str)->u8{
         self.players.get(key).map_or(0,|p|p.equipped)
     }
@@ -193,7 +209,7 @@ impl Season{
         let pending:u32=(me.levels+1..=level).map(level_reward).sum();
         let gift_ready=me.gift_day!=day();
         let next_streak=if me.gift_day+1==day() {me.streak+1} else {1};
-        Json(json!({"me":me,"rank":rank,"top":top,"records":records,"gift":{"ready":gift_ready,"day":if gift_ready{next_streak}else{me.streak},"coins":gift(if gift_ready{next_streak}else{me.streak})},"goals":GOALS,"xp":XP,"rewards":REWARDS,"prices":PRICES,"pass_step":PASS_STEP,"pay":[WIN_COINS,ROUND_COINS,KNOCK_COINS],
+        Json(json!({"me":me,"rank":rank,"top":top,"records":records,"gift":{"ready":gift_ready,"day":if gift_ready{next_streak}else{me.streak},"coins":gift(if gift_ready{next_streak}else{me.streak})},"goals":GOALS,"xp":XP,"rewards":REWARDS,"prices":PRICES,"pass_step":PASS_STEP,"fighter_prices":FIGHTER_PRICES.map(|p|if p==u32::MAX{-1i64}else{p as i64}),"pass_fighters":PASS_FIGHTERS,"pay":[WIN_COINS,ROUND_COINS,KNOCK_COINS],
             "level":{"now":level,"from":floor,"next":next,"pending":pending,"max":MAX_LEVEL}}))
     }
 }
@@ -257,6 +273,17 @@ mod tests{
         assert_eq!(p.coins,0);p.coins+=1200;
         assert!(!p.claim("buy",1));assert!(!p.claim("buy",0));
         assert_eq!(p.coins,1200);
+    }
+    #[test]
+    fn fighters_cost_coins_and_the_pass_gives_its_own(){
+        let mut p=Player::default();
+        assert!(!p.claim("fighter",0),"free ones aren't bought");
+        assert!(!p.claim("fighter",2));
+        p.coins=2000; assert!(p.claim("fighter",2)); assert_eq!(p.coins,0); assert!(!p.claim("fighter",2));
+        p.coins=99999; assert!(!p.claim("fighter",11),"pass-only fighter can't be bought");
+        p.premium=true; p.xp=PASS_STEP*15;
+        for i in 0..15 { assert!(p.claim("pass",i)); }
+        for (_,f) in PASS_FIGHTERS { assert!(p.fighters.contains(&f)); }
     }
     #[test]
     fn levels_need_more_xp_each_time_and_pay_coins(){

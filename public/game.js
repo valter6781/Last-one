@@ -211,7 +211,7 @@ function predictionStep(x,y){
   if(pred.dive>0){pred.dive--; if(latest?.race && pred.air===0){dir[0]*=.3;dir[1]*=.3;}}
   if(Math.hypot(dir[0],dir[1])>.12){const l=Math.hypot(dir[0],dir[1]);pred.fx=dir[0]/l;pred.fy=dir[1]/l;}
   const inAir=pred.air>0||(me.air||0)>0, idle=dir[0]===0&&dir[1]===0;
-  const speed=inAir?(latest?.race?5.6:6.85):5.45, acc=inAir?(idle?.145:.35):(idle?.6:.43);
+  const speed=(inAir?(latest?.race?5.6:6.85):5.45)*(me.slow>0?.5:1), acc=inAir?(idle?.145:.35):(idle?.6:.43);
   pred.rx+=(dir[0]*speed-pred.rx)*acc; pred.ry+=(dir[1]*speed-pred.ry)*acc;
   pred.px=pred.x; pred.py=pred.y; pred.plift=pred.lift;
   // Fold server corrections in gradually instead of in visible steps.
@@ -462,7 +462,7 @@ function sounds(data,me,was,prev){
   try{ if(localStorage.getItem("last-one-tips")) return; }catch{ return; }
   if(isFriends() && firstVisit) return; // the invite card comes first
   const tips=[
-    ["🕹️","Как играть","Левый палец — бег (джойстик где коснёшься). Справа: «Прыжок» (два раза — сальто), «Нырок» и «Толчок»."],
+    ["🕹️","Как играть","Левый палец — бег (джойстик где коснёшься). Справа: «Прыжок» (два раза — сальто), «Нырок» и приём твоего бойца (у каждого свой: огонь, таран, паутина…)."],
     ["🔥","Выживание","Плитка под тобой загорается и падает. Не стой на месте, сталкивай соперников в лаву — последний на поле побеждает."],
     ["🏁","Забег и Турнир","В забеге прыгай через лаву и барьеры. Сорвался — жми прыжок, пока тонешь! В турнире 3 раунда: пройди квалификацию и выиграй финал."],
   ];
@@ -672,6 +672,7 @@ byId("lobby").addEventListener("submit", event => {
       updateRoundHud(data,player);
       if(player?.alive && !data.starts_in && !data.lobby && data.tick>20) cameraTip();
       if (player) showFighter(player.skin ?? skin);
+      { const mv=window.lastOneMoves?.fx?.[window.lastOneMoves.map[player?.skin??skin]??0]; if(mv && push.dataset.icon!==mv.icon) push.dataset.icon=mv.icon; }
       const waiting = data.starts_in > 0;
       updateFriends(data);
       const finished=Boolean(player?.place);
@@ -712,7 +713,7 @@ byId("lobby").addEventListener("submit", event => {
         if(performance.now()>deadline || waiting || !player?.alive || data.over) queued.delete(button);
         else if(!button.disabled) {queued.delete(button); ability(button);}
       }
-      for (const [button, label, ticks] of [[push, "Толчок", player?.cooldown], [dash, "Нырок", player?.dash_cooldown]]) {
+      for (const [button, label, ticks] of [[push, window.lastOneMoves?.fx?.[window.lastOneMoves.map[player?.skin??skin]??0]?.name||"Толчок", player?.cooldown], [dash, "Нырок", player?.dash_cooldown]]) {
         const title = ticks > 0 && !waiting && !data.over && player?.alive ? `${label} · ${Math.ceil(ticks / 30)} с` : label;
         if (button.textContent !== title) button.textContent = title;
       }
@@ -879,12 +880,49 @@ function showFighter(index) {
   }));
   portraitSkin = index;
 }
+// Which fighters you own: four are free, the rest cost coins or come from the pass.
+const FREE_FIGHTERS=[0,1,7,9];
+function ownsFighter(i){
+  const d=window.lastOneSeasonData; const price=d?.fighter_prices?.[i];
+  if(price===undefined) return FREE_FIGHTERS.includes(i);
+  return price===0 || (d.me?.fighters||[]).includes(i);
+}
+function priceLabel(i){
+  const p=window.lastOneSeasonData?.fighter_prices?.[i];
+  return p===-1?"🎟 Пропуск":p?("🔒 "+p.toLocaleString("ru-RU")+" 🪙"):"";
+}
+function updateLocks(){
+  [...selector.children].forEach((b,i)=>{
+    const owned=ownsFighter(i), lock=b.querySelector(".lock");
+    b.classList.toggle("locked",!owned);
+    b.classList.toggle("pass",window.lastOneSeasonData?.fighter_prices?.[i]===-1);
+    lock.hidden=owned; lock.textContent=owned?"":priceLabel(i);
+  });
+  // A fighter you no longer own (or never bought) is swapped for Худи.
+  if(window.lastOneSeasonData && !ownsFighter(skin)){ skin=0; localStorage.setItem("last-one-skin",portraits[0].id); portraitSkin=-1; showFighter(0);
+    [...selector.children].forEach((entry,i)=>entry.setAttribute("aria-pressed",String(i===0))); }
+}
+window.addEventListener("season-data",updateLocks);
 for (const [index, item] of portraits.entries()) {
   const button = document.createElement("button");
   button.type = "button";
-  button.append(item.canvas, item.label);
+  const mv=window.lastOneMoves?.fx?.[window.lastOneMoves.map[index]??0];
+  const move=document.createElement("span");move.className="move";move.textContent=mv?mv.icon+" "+mv.name:"";
+  const lock=document.createElement("span");lock.className="lock";lock.hidden=true;
+  button.append(item.canvas, item.label, move, lock);
   button.setAttribute("aria-pressed",String(skin === index));
-  button.addEventListener("click",()=>{
+  button.addEventListener("click",async()=>{
+    if(!ownsFighter(index)){
+      const d=window.lastOneSeasonData, price=d?.fighter_prices?.[index], coins=d?.me?.coins??0;
+      if(price===-1){ toast("Этот боец — награда пропуска сезона"); return; }
+      if(!price) return;
+      if(coins<price){ toast("Нужно "+price.toLocaleString("ru-RU")+" 🪙 · у тебя "+coins.toLocaleString("ru-RU"),true); return; }
+      const ask=(text)=>new Promise(ok=>tg?.showConfirm?tg.showConfirm(text,ok):ok(window.confirm(text)));
+      if(!await ask("Купить бойца «"+item.label+"» за "+price.toLocaleString("ru-RU")+" монет?")) return;
+      await window.lastOneClaim?.("fighter",index);
+      if(!ownsFighter(index)){ toast("Не получилось купить, попробуй ещё раз",true); return; }
+      window.lastOneSound?.play("win");toast("🎉 Новый боец: "+item.label);
+    }
     skin = index;
     localStorage.setItem("last-one-skin",item.id);
     showFighter(skin);
@@ -894,6 +932,7 @@ for (const [index, item] of portraits.entries()) {
   selector.append(button);
 }
 showFighter(skin);
+updateLocks();
 window.addEventListener("hoodie-headset",event=>{
   const updated=arena3D.setHeadset(event.detail);
   const index=portraits.findIndex(p=>p.id==="hoodie");

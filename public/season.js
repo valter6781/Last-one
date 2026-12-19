@@ -8,7 +8,7 @@
     localStorage.setItem(key,guest);
   }
   const titles={shop:"Магазин",task:"Задания",pass:"Пропуск сезона 1",rank:"Рейтинг сезона 1"};
-  const tasks=["Заверши раунд","Прыгни 5 раз","Сделай 3 нырка","Используй толчок 3 раза","Попади в тройку лучших"];
+  const tasks=["Заверши раунд","Прыгни 5 раз","Сделай 3 нырка","Используй свой приём 3 раза","Попади в тройку лучших"];
   const dialog=el("season"),content=el("season-content");
   let page="task",data,version=0;
   function node(tag,cls,text){
@@ -71,6 +71,8 @@
       const grid=box("rewards");
       rewards.forEach((amount,i)=>{
         const card=box("level"+(i<level?" reached":""),((i+1)*step).toLocaleString("ru-RU")+" XP");
+        const pf=(data.pass_fighters||[]).find(([step])=>step===i);
+        if(pf) card.append(box("gold pass-fighter","🎁 Боец: "+({12:"Кибер-кид",20:"Пантера",11:"Дракон Кун"}[pf[1]]||"")));
         card.append(box("gold","🪙 "+amount),reward(i,me.rewards[i],me.premium&&level>i,me.premium&&level>i?"Забрать":"Закрыто"));
         grid.append(card);
       });
@@ -147,7 +149,7 @@
       if(response.status===409&&claim)return refresh();
       if(!response.ok)throw Error();
       const next=await response.json();
-      if(id===version){data=next;render();showGift();}
+      if(id===version){data=next;render();showGift();window.lastOneSeasonData=next;window.dispatchEvent(new CustomEvent("season-data",{detail:next}));}
     }catch{
       if(id===version&&dialog.open)content.replaceChildren(box("summary","Связь потеряна. Открой раздел ещё раз."));
     }
@@ -160,5 +162,7 @@
     refresh();
   });
   window.addEventListener("lobby-return",()=>refresh());
+  // The fighter picker buys fighters through the same endpoint.
+  window.lastOneClaim=(kind,index)=>refresh({kind,index});
   refresh();
 })();
