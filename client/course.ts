@@ -8,7 +8,7 @@ export type Layout={pieces:Piece[],walls:Block[],finish:number,arch:number};
 // Same formulas as the server (src/course.rs), so traps are where the server thinks they are.
 const PIVOT=232, BUMPER_X=[-150,0,150];
 export function hammerAngle(g:Gate,t:number){ return g.height*Math.sin(g.speed*t+(g.phase??0)); }
-export function bumperX(g:Gate,t:number,i:number){ return (g.x??0)+BUMPER_X[i]+g.span*Math.sin(g.speed*t+(g.phase??0)+i*2.1); }
+export function bumperX(g:Gate,t:number,i:number){ return (g.x??0)+BUMPER_X[i]+g.span*Math.sin(g.speed*t+(g.phase??0)+i*.6); }
 export function pinOut(g:Gate,t:number){
   const u=(((t+(g.accel??0))%g.speed)+g.speed)%g.speed/g.speed;
   return u<.1?u/.1:u<.3?1:u<.55?1-(u-.3)/.25:0;
@@ -65,8 +65,9 @@ function stoneFloor(theme:number){
         }else{
           glaze=mix(vec3(.007,.091,.33),vec3(.05,.55,.8),wave);
         }
-        vec2 v=g*3.+seed*40.;
-        float cloud=clouds(v*3.)*.44+clouds(v*8.)*.29+clouds(v*19.)*.18+clouds(v*57.)*.09;
+        // Soft marbling only: fine noise turned into stripes on phones (aliasing / float precision).
+        vec2 v=g*3.+seed*6.;
+        float cloud=clouds(v*2.5)*.55+clouds(v*6.)*.3+clouds(v*13.)*.15;
         float stripe=smoothstep(.9,.94,r)*(1.-smoothstep(.95,.975,r));
         float groove=smoothstep(.975,1.,r);
         float top=smoothstep(.6,.9,wNrm.y);
@@ -129,8 +130,9 @@ export class Course {
   private hurdle(w:Block){
     const len=Math.max(w.w,w.d);
     const g=new T.Group();g.position.set(w.x,0,w.y);if(w.d>w.w)g.rotation.y=Math.PI/2;this.root.add(g);
-    const tex=this.stripes.clone();tex.wrapS=T.RepeatWrapping;tex.repeat.set(Math.max(1,len/40),1);tex.needsUpdate=true;
-    const bar=this.mesh(new T.CylinderGeometry(7,7,len,14),new T.MeshStandardMaterial({map:tex,roughness:.45,color:0xd8c8ff,emissive:0x2a0a66,emissiveIntensity:.35}),g,0,w.h-3,0);bar.rotation.z=Math.PI/2;
+    const bar=this.mesh(new T.CylinderGeometry(7,7,len,16),this.mat(0x8b4dff,{emissive:0x2a0a66,emissiveIntensity:.6,roughness:.4}),g,0,w.h-3,0);bar.rotation.z=Math.PI/2;
+    // Gold bands along the bar instead of a fine stripe texture (that flickered on phones).
+    for(let x=-len/2+30;x<len/2-10;x+=60){const band=this.mesh(new T.CylinderGeometry(7.6,7.6,8,16),this.mat(0xffcf4a,{emissive:0x553300}),g,x,w.h-3,0);band.rotation.z=Math.PI/2;}
     for(const x of [-len/2,len/2]){ this.mesh(new T.CylinderGeometry(5,7,w.h,10),this.mat(RAIL),g,x,w.h/2,0); }
     this.mesh(new T.BoxGeometry(len,3,12),this.mat(0xffcf4a,{emissive:0x553300}),g,0,1.6,0);
   }
@@ -220,8 +222,8 @@ export class Course {
     const parts:T.Object3D[]=[];
     for(let i=0;i<3;i++){
       const b=new T.Group();b.position.z=g.z;this.root.add(b);parts.push(b);
-      this.mesh(new T.CylinderGeometry(g.height,g.height*1.08,40,24),this.mat(i===1?0x2ee6ff:0xff3fa4,{emissive:i===1?0x0a4a66:0x5a0a3a,roughness:.35}),b,0,20,0);
-      const rim=this.mesh(new T.TorusGeometry(g.height+2,4,8,24),this.mat(0xfff3a0),b,0,40,0);rim.rotation.x=Math.PI/2;
+      this.mesh(new T.CylinderGeometry(g.height,g.height*1.08,40,24),this.mat(i===1?0x8b4dff:0x5a1fc4,{emissive:0x2a0a66,emissiveIntensity:.5,roughness:.4}),b,0,20,0);
+      const rim=this.mesh(new T.TorusGeometry(g.height+2,4,8,24),this.mat(0xffcf4a,{emissive:0x553300}),b,0,40,0);rim.rotation.x=Math.PI/2;
     }
     this.movers.push({gate:g,obj:parts[0],extra:parts});
   }
@@ -287,11 +289,18 @@ export class Course {
   }
   // Blinking tile: a stone hex-style slab that glows red, shakes and drops away, then comes back.
   private blinkTile(g:Gate){
-    const geo=new T.BoxGeometry(g.span*2+4,24,g.span*2+4);
-    const mat=new T.MeshStandardMaterial({color:0x7a3cff,roughness:.55,emissive:0x2a0a66,emissiveIntensity:.6});
-    const box=new T.Mesh(geo,mat);box.position.set(g.x??0,-12,g.z);box.castShadow=box.receiveShadow=true;
-    const rim=new T.Mesh(new T.BoxGeometry(g.span*2,4,g.span*2),new T.MeshStandardMaterial({color:0xffd23a,emissive:0x664400}));
-    rim.position.y=11;box.add(rim);
+    // Our hex tiles on top with a thin gold frame, purple sides; the top glows red before it drops.
+    const size=g.span*2+4;
+    const geo=new T.BoxGeometry(size,24,size);
+    // Same glazed hex floor as the slabs (own copy, so only this tile glows when it warns).
+    const top=stoneFloor(0);top.emissive.setHex(0x2a0a66);top.emissiveIntensity=.35;
+    const side=this.mat(0x4a1fa8,{emissive:0x1a0640});
+    const box=new T.Mesh(geo,[side,side,top,side,side,side]);box.position.set(g.x??0,-12,g.z);box.castShadow=box.receiveShadow=true;
+    box.userData.warn=top;
+    const gold=this.mat(0xffcf4a,{emissive:0x553300});
+    for(const [w,d,x,z] of [[size,4,0,size/2-2],[size,4,0,-size/2+2],[4,size,size/2-2,0],[4,size,-size/2+2,0]] as const){
+      const bar=new T.Mesh(new T.BoxGeometry(w,3,d),gold);bar.position.set(x,12.6,z);box.add(bar);
+    }
     this.root.add(box);
     this.movers.push({gate:g,obj:box});
   }
@@ -346,7 +355,7 @@ export class Course {
         map.offset.y=-(Math.hypot(g.speed,g.accel??0)*tick/60)%1;
       }
       else if(g.kind==="blink"){
-        const u=blinkPhase(g,tick), mat=(m.obj as T.Mesh).material as T.MeshStandardMaterial;
+        const u=blinkPhase(g,tick), mat=m.obj.userData.warn as T.MeshStandardMaterial;
         const warn=u>BLINK_UP-0.18 && u<BLINK_UP;
         const gone=u>=BLINK_UP;
         // Drops quickly when it goes, rises back just before it is solid again.
@@ -356,7 +365,7 @@ export class Course {
         const shake=warn?Math.sin(tick*2.1)*1.6:0;
         m.obj.position.x=(g.x??0)+shake;
         mat.emissive.setHex(warn?0xff2a10:0x2a0a66);
-        mat.emissiveIntensity=warn?0.6+0.6*Math.abs(Math.sin(tick*.5)):0.6;
+        mat.emissiveIntensity=warn?0.6+0.6*Math.abs(Math.sin(tick*.5)):0.35;
       }
       else if(g.kind==="slide")m.obj.position.x=slideX(g,tick);
       else if(g.kind==="pin"){

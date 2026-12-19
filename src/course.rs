@@ -79,7 +79,8 @@ impl Gate{
     }
     pub fn bumpers(&self,tick:u32)->[f32;3]{
         let w=self.speed*tick as f32+self.phase;
-        [0,1,2].map(|i|self.x+BUMPER_X[i]+self.span*(w+i as f32*2.1).sin())
+        // A gentle wave along the row: neighbours stay at least ~45 apart, never inside each other.
+        [0,1,2].map(|i|self.x+BUMPER_X[i]+self.span*(w+i as f32*0.6).sin())
     }
     /// Standing puncher: its glove shoots out along `phase` (an angle), timed by `accel` ticks.
     pub fn pin(&self,tick:u32)->(f32,[f32;2]){
@@ -690,6 +691,16 @@ mod tests {
             for _ in 0..240 { g.fighters[0].input.y=-1.; let before=g.fighters[0].y; g.step(); if g.fighters[0].y-before>150.{back+=1;} }
             assert!(back<=1,"thrown back {back} times (start {start})");
         }
+    }
+    #[test]
+    fn bumpers_never_overlap(){
+        for t in 0..TRACKS { use_track(t);
+            for g in gates().iter().filter(|g|g.kind=="bumper"){
+                for tick in 0..2000 { let b=g.bumpers(tick);
+                    for i in 0..2 { assert!(b[i+1]-b[i]>2.*g.height+20.,"track {t}: bumpers overlap at tick {tick}"); } }
+            }
+        }
+        use_track(0);
     }
     #[test]
     fn spinner_bars_never_pass_through_each_other(){

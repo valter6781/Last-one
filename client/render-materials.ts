@@ -79,8 +79,8 @@ function shadeStone(material:T.MeshStandardMaterial, stage:string){
             glaze=mix(glaze,vec3(.93,.026,.08),danger);
         }
         float stripe=smoothstep(.92,.96,r)*(1.-smoothstep(.965,.982,r));
-        vec2 v=localTile.xy+seed*40.;
-        float cloud=clouds(v*3.)*.44+clouds(v*8.)*.29+clouds(v*19.)*.18+clouds(v*57.)*.09;
+        vec2 v=localTile.xy+seed*6.;
+        float cloud=clouds(v*3.)*.5+clouds(v*8.)*.32+clouds(v*16.)*.18;
         float geode=abs(clouds(v*2.6+cloud*.44)-.51);
         float fissure=(1.-smoothstep(.0,.019,geode))*(.3+.7*danger);
         float facet=.47+.13*localTile.y+.52*cloud+.13*(1.-r)-fissure*.4;
