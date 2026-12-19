@@ -442,8 +442,9 @@ function sounds(data,me,was,prev){
   if(respawned) sfx.play("respawn");
   if((me.layer||0)>(was.layer||0)) sfx.play("drop");
   if(was.alive && !me.alive && !data.over) sfx.play("lava");
-  if(!was.place && me.place) sfx.play("finish");
-  if(prev && !prev.over && data.over) sfx.play(data.winner===you?"win":"lose");
+  // Crossing the line: the fanfare is for first place only; others get a short chime.
+  if(!was.place && me.place) sfx.play(me.place===1?"win":"finish");
+  if(prev && !prev.over && data.over && !(data.race && me.place)) sfx.play(data.winner===you?"win":"lose");
   // Your own tile starting to crack.
   if(!data.race && me.alive && data.tiles){
     const i=data.tiles.findIndex(t=>(t.layer||0)===(me.layer||0) && t.falls_at>data.tick && t.falls_at-data.tick<=36 &&
@@ -470,7 +471,7 @@ function sounds(data,me,was,prev){
     const h=document.createElement("h2");h.textContent=title;
     const p=document.createElement("p");p.textContent=text;
     const dots=document.createElement("div");dots.className="tips-dots";dots.textContent=tips.map((_,k)=>k===i?"●":"○").join("");
-    const b=document.createElement("button");b.type="button";b.textContent=i<tips.length-1?"Дальше":"Играть!";
+    const b=document.createElement("button");b.type="button";b.textContent=i<tips.length-1?"Дальше":"Понятно!";
     b.onclick=()=>{ if(++i<tips.length) show(); else { wrap.remove(); try{localStorage.setItem("last-one-tips","1");}catch{} } };
     card.append(big,h,p,dots,b);
   };
@@ -493,7 +494,7 @@ function feedAndFinal(data){
       return d;
     }));
     const last=items[items.length-1];
-    if(last && last[0]===you) window.lastOneSound?.play("finish");
+    if(last && last[0]===you) window.lastOneSound?.play("knock");
   }
   feedBox.hidden=!document.body.classList.contains("in-match")||!items.length;
   if(data.tick<30) finalShown=false;
@@ -505,7 +506,7 @@ function feedAndFinal(data){
 // Results screen: places for everyone, your XP and coins for the round.
 const deaths=new Map();let lastTick=0,shown=false,seasonBefore=null,seasonAsked=false;
 const resultsBox=byId("results");
-byId("results-ok").addEventListener("click",()=>{resultsBox.hidden=true;});
+byId("results-ok").addEventListener("click",e=>{resultsBox.hidden=true;e.currentTarget.blur();});
 async function seasonNow(){
   try{const r=await fetch("/season",{cache:"no-store",headers:{"x-player":localStorage.getItem("last-one-player")||""}});return r.ok?(await r.json()).me:null;}catch{return null;}
 }
@@ -535,7 +536,7 @@ function results(data){
     const li=document.createElement("li");if(f.id===you)li.className="me";
     const flag=document.createElement("i");flag.className="flag "+(f.flag||"XX");
     const name=document.createElement("span");name.textContent=f.name||"Игрок";
-    const tag=document.createElement("b");tag.textContent=i===0&&(data.winner===f.id||f.place===1)?"🏆":data.race&&!f.place?"—":(i+1)+"";
+    const tag=document.createElement("b");tag.textContent=i===0&&(data.winner===f.id||f.place===1)&&(!data.cup||data.cup_champion===f.id)?"🏆":data.race&&!f.place?"—":(i+1)+"";
     li.append(tag,flag,name);ol.append(li);
   });
   const reward=byId("results-reward");reward.textContent="";
@@ -562,7 +563,7 @@ document.addEventListener("click",e=>{
 });
 function inviteUrl(){
   const url = new URL(location.href);
-  url.search = new URLSearchParams({room, size: capacity.value,mode:mode.value});
+  url.search = new URLSearchParams({room, size: capacity.value,mode:latest?.race?"race":mode.value});
   return url.href;
 }
 async function shareInvite(button){
@@ -691,7 +692,7 @@ byId("lobby").addEventListener("submit", event => {
         : data.race && data.over ? "Забег окончен"
         : data.over
         ? (data.winner === you ? "Ты последний! Победа." : data.winner == null ? "Ничья." : "Матч завершён.")
-        : player?.alive ? "Уходи с треснувших плиток. Выталкивай соперников в лаву." : isFriends() ? "Ждём, пока хост начнёт следующий раунд." : "Следующий раунд начнётся автоматически.";
+        : player?.alive ? "Уходи с треснувших плиток. Выталкивай соперников в лаву." : isFriends() ? "Ждём, пока хост начнёт следующий раунд." : data.cup && (data.cup_out||[]).includes(you) ? "Ты выбыл из турнира — смотри, кто станет чемпионом." : "Ты выбыл — следующий раунд начнётся сам.";
       if (status.textContent !== message) status.textContent = message;
       matchStatus.hidden = !waiting && !finished && !data.over && Boolean(player?.alive);
       if (!matchStatus.hidden && matchStatus.textContent !== message) matchStatus.textContent = message;
@@ -714,7 +715,7 @@ byId("lobby").addEventListener("submit", event => {
   });
   socket.addEventListener("close", () => {
     resetControls();
-    document.body.classList.remove("in-match","finished","friends-lobby");window.lastOneSound?.scene("menu");byId("results").hidden=true;
+    document.body.classList.remove("in-match","finished","friends-lobby");feedBox.hidden=true;feedKey="";byId("toast").hidden=true;window.lastOneSound?.scene("menu");byId("results").hidden=true;
     matchStatus.hidden = true;
     // A match toast (like the camera tip) must not linger over the menu.
     byId("toast").hidden = true;
@@ -828,13 +829,13 @@ function updateRoundHud(frame,player) {
   const stage=byId("stage-label");
   const tracked=player?.alive?player:frame.fighters.find(f=>f.alive)??player;
   let label=frame.race ? "Финиш "+Math.max(0,Math.ceil(((tracked?.y??0)-finish)/10))+" м"
-    : ["1/3 · Кристалл","2/3 · Лёд","3/3 · Магма"][tracked?.layer??0];
+    : ["Этаж 1 · Кристалл","Этаж 2 · Лёд","Этаж 3 · Магма"][tracked?.layer??0];
   // Tournament: which round, and how many go through.
-  if(frame.cup) label="🏆 "+["","Квалификация","Полуфинал","Финал"][frame.cup_round||1]+(frame.cup_round<3?" · пройдут "+frame.cup_quota:"")+" · "+label;
+  if(frame.cup) label="🏆 Раунд "+(frame.cup_round||1)+"/3 · "+["","Квалификация","Полуфинал","Финал"][frame.cup_round||1]+(frame.cup_round<3&&!frame.starts_in&&frame.cup_quota?" · пройдут "+frame.cup_quota:"")+" · "+label;
   if(stage.textContent!==label)stage.textContent=label;
   // Friends rooms have no bots: count the people actually playing, not the room size.
   const seats = isFriends() ? frame.fighters.length : frame.capacity;
-  const alive = frame.race ? "Финиш "+frame.fighters.filter(f=>f.place).length+" / "+seats : `В игре ${frame.fighters.filter(fighter=>fighter.alive).length} / ${seats}`;
+  const alive = frame.race ? "Финишировали "+frame.fighters.filter(f=>f.place).length+" / "+seats : `В игре ${frame.fighters.filter(fighter=>fighter.alive).length} / ${seats}`;
   if(aliveHud.textContent !== alive) aliveHud.textContent = alive;
   const seconds = frame.race?Math.max(0,Math.ceil((frame.finish_at-frame.tick)/30)):Math.floor(frame.tick / 30);
   const clock = `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,"0")}`;

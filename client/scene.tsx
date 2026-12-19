@@ -280,7 +280,7 @@ class Arena3D {
     wave.rotation.x=-Math.PI/2;
     this.scene.add(wave);
 
-    const bubble=new T.Mesh(new T.SphereGeometry(42,20,12),new T.MeshBasicMaterial({color:0x42fdff,transparent:true,opacity:.29,depthWrite:false,blending:T.AdditiveBlending}));
+    const bubble=new T.Mesh(new T.SphereGeometry(42,20,12),new T.MeshBasicMaterial({color:0x42fdff,transparent:true,opacity:.14,depthWrite:false,blending:T.AdditiveBlending}));
     bubble.position.y=30;
     root.add(bubble);
     // Rigid body parts of the authored characters: these become the ragdoll's joints.
@@ -654,8 +654,10 @@ class Arena3D {
       const nearRim=T.MathUtils.smoothstep(Math.hypot(x,z),380,540);
       const narrow=T.MathUtils.clamp(1/Math.max(this.camera.aspect,.55)-1,0,.7);
       const boom=386+narrow*58+nearRim*18;
-      this.desiredFocus.set(x,elevation+35,z-24);
-      this.goal.set(x,elevation+266+narrow*54+nearRim*42,z+boom);
+      // On the course look further ahead and a little higher, so your own fighter doesn't hide the next jump.
+      const ahead=frame.race?95:24, lift=frame.race?40:0;
+      this.desiredFocus.set(x,elevation+35,z-ahead);
+      this.goal.set(x,elevation+266+lift+narrow*54+nearRim*42,z+boom);
       const radius=Math.hypot(this.goal.x,this.goal.z);
       // Keep the camera inside the crater on the arena; on the long race track it just follows the runner.
       if(radius>760 && !frame.race){
@@ -1072,7 +1074,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-56";
+    runtime.src="game.js?v=land-57";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

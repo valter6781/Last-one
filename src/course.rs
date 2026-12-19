@@ -147,16 +147,21 @@ impl Gate{
                 let (x,z)=(f.x-self.x,dz);
                 let along=x*a.cos()+z*a.sin();
                 // A real shove: the bar sends you flying along its sweep.
-                let s=(self.speed*along*1.6).clamp(-16.,16.);
+                // Strong enough to clear you off the bar, never so strong it throws you back a whole
+                // section: ~7-9 m of slide, and at most a small part of it straight back down the track.
+                let s=(self.speed*along*1.4).clamp(-12.,12.);
                 let t=[-a.sin(),a.cos()];
-                let push=if s.abs()<12.{if s<0.{-12.}else{12.}}else{s};
-                Some([t[0]*push,t[1]*push+4.])
+                let push=if s.abs()<9.{if s<0.{-9.}else{9.}}else{s};
+                let (mut vx,vz)=(t[0]*push,t[1]*push+2.);
+                // Thrown straight back down the track? Send most of it sideways instead.
+                if vz>6. { let m=vx.hypot(vz); let side=if vx.abs()>0.5{vx.signum()}else if x.abs()>0.5{x.signum()}else{1.}; vx=side*(m*m-36.).sqrt(); }
+                Some([vx,vz.clamp(-12.,6.)])
             }
             "slide" if self.hits(f,tick)=>{
                 // Shoved sideways with the wall and back down the track.
                 let v=SLIDE_REACH*self.speed*(self.angle(tick)).cos();
                 let side=if v.abs()>0.3{v.signum()}else{(f.x-self.slide_x(tick)).signum()};
-                Some([side*(8.+v.abs()*2.).min(14.),12.])
+                Some([side*(7.+v.abs()*1.5).min(10.),8.])
             }
             "belt"|"blink"=>None,
             _ if self.hits(f,tick)=>Some([0.,15.]),
@@ -576,8 +581,10 @@ impl Match{
                     f.rescue=false; f.grace=FALL_TICKS; f.elevation=-2.;
                 }else{ f.elevation=0.; restore(f); }
             } else if f.elevation<0. {
-                // A rescue jump lifts you back up to floor level.
+                // A rescue jump lifts you back up to floor level: once per fall. If it doesn't
+                // carry you back over the floor, you go to the checkpoint when you land.
                 f.elevation=(f.elevation+7.).min(0.);
+                f.grace=0;f.rescue=false;
             }
             // The whole finish platform counts, not only the carpet between the rails.
             if f.y<=l.finish && f.x.abs()<=260.{
@@ -588,9 +595,9 @@ impl Match{
         }
         // Tournament qualifier: the round ends as soon as enough runners are through.
         let through=self.fighters.iter().filter(|p|p.place>0).count();
-        if self.cup && self.cup_round==1 && self.cup_quota>0 && through>=self.cup_quota { self.over=true;self.reset_in=60;return; }
+        if self.cup && self.cup_round==1 && self.cup_quota>0 && through>=self.cup_quota { self.over=true;self.reset_in=crate::RESULTS;return; }
         if self.tick>=self.finish_at || self.fighters.iter().all(|p|!p.alive || p.place>0){
-            self.over=true;self.reset_in=60;
+            self.over=true;self.reset_in=crate::RESULTS;
         }
     }
 }

@@ -130,7 +130,7 @@ export class Course {
     const len=Math.max(w.w,w.d);
     const g=new T.Group();g.position.set(w.x,0,w.y);if(w.d>w.w)g.rotation.y=Math.PI/2;this.root.add(g);
     const tex=this.stripes.clone();tex.wrapS=T.RepeatWrapping;tex.repeat.set(Math.max(1,len/40),1);tex.needsUpdate=true;
-    const bar=this.mesh(new T.CylinderGeometry(7,7,len,14),new T.MeshStandardMaterial({map:tex,roughness:.4,emissive:0x3a0820}),g,0,w.h-3,0);bar.rotation.z=Math.PI/2;
+    const bar=this.mesh(new T.CylinderGeometry(7,7,len,14),new T.MeshStandardMaterial({map:tex,roughness:.45,color:0xd8c8ff,emissive:0x2a0a66,emissiveIntensity:.35}),g,0,w.h-3,0);bar.rotation.z=Math.PI/2;
     for(const x of [-len/2,len/2]){ this.mesh(new T.CylinderGeometry(5,7,w.h,10),this.mat(RAIL),g,x,w.h/2,0); }
     this.mesh(new T.BoxGeometry(len,3,12),this.mat(0xffcf4a,{emissive:0x553300}),g,0,1.6,0);
   }
@@ -237,7 +237,7 @@ export class Course {
     const bar=this.mesh(new T.CylinderGeometry(10,10,330,14),this.mat(RAIL),g,0,150,0);bar.rotation.z=Math.PI/2;
     const sign=canvasTexture(512,112,c=>{
       c.fillStyle="#d8262f";c.beginPath();c.roundRect(4,4,504,104,30);c.fill();
-      c.fillStyle="#e8edf2";c.font="900 78px system-ui,Arial";c.textAlign="center";c.textBaseline="middle";c.fillText("FINISH",256,60);
+      c.fillStyle="#e8edf2";c.font="900 78px system-ui,Arial";c.textAlign="center";c.textBaseline="middle";c.fillText("ФИНИШ",256,60);
     });
     const plate=new T.MeshStandardMaterial({map:sign,roughness:.5});
     this.mesh(new T.BoxGeometry(240,50,12),[this.mat(0xd8262f),this.mat(0xd8262f),this.mat(0xd8262f),this.mat(0xd8262f),plate,plate] as unknown as T.Material,g,0,200,0);

@@ -127,7 +127,7 @@ mod royale_tests {
         for _ in 0..60000 {
             let before=g.cup_round;
             g.step();
-            if g.over && g.reset_in==60 { rounds.push((g.cup_round,g.cup_out.len(),g.cup_champion)); }
+            if g.over && g.reset_in==RESULTS { rounds.push((g.cup_round,g.cup_out.len(),g.cup_champion)); }
             if g.cup_champion.is_some() && g.over { break; }
             let _=before;
         }
@@ -557,7 +557,9 @@ fn race_track(code:&str)->Option<usize>{
 const HUMAN_GRACE:u8=9;
 // Public rooms: 20 s to gather players before the first round, 12 s between rounds.
 // Short for now (user asked): 2 s before the first round and between rounds.
-const PUBLIC_WAIT:u16=60;
+const PUBLIC_WAIT:u16=150;
+/// Ticks the results screen stays up before the next round is set up.
+const RESULTS:u16=90;
 const PUBLIC_NEXT:u16=150;
 // A readable fall to the next floor (about 1 s).
 const DROP:u8=30;
@@ -759,6 +761,8 @@ impl Match {
     fn next_cup_round(&mut self) {
         if self.cup_round>=3 || self.cup_champion.is_some() { self.cup_round=0; self.cup_out.clear(); self.cup_champion=None; }
         self.cup_round+=1;
+        // Two or fewer still in after the qualifier: no semi-final, straight to the final.
+        if self.cup_round==2 && self.cup_active()<=2 { self.cup_round=3; }
         self.cup_scored=false;
         if self.cup_round==1 {
             self.track=((self.seed>>7)%course::TRACKS as u64) as u8;
@@ -782,7 +786,11 @@ impl Match {
             self.fighters.iter().filter(|f|f.alive).map(|f|f.id).collect()
         } else { self.winner.into_iter().collect() };
         for id in active { if !through.contains(&id) { self.cup_out.push(id); } }
-        if self.cup_round==3 || through.len()<=1 { self.cup_champion=through.first().copied().or(self.winner); }
+        if self.cup_round==3 || through.len()<=1 {
+            self.cup_champion=through.first().copied().or(self.winner);
+            // The champion's moment: everyone, spectators too, gets a long look at it.
+            self.reset_in=self.reset_in.max(240);
+        }
     }
     fn public(mut self) -> Self {
         self.public=true;
@@ -1238,7 +1246,7 @@ impl Match {
                 } else if fighter.layer<2{
                     fighter.layer+=1;fighter.drop_ticks=DROP;
                     // Shoved off within the last 3 s: credit the pusher.
-                    if let Some((by,at))=fighter.pushed_by { if self.tick<=at+90 && by!=fighter.id { knocks.push((by,fighter.id,false)); } }
+                    if let Some((by,at))=fighter.pushed_by { if self.tick<=at+60 && by!=fighter.id { knocks.push((by,fighter.id,false)); } }
                     fighter.pushed_by=None;
                     // The floor below catches a fighter who falls near one of its tiles.
                     let (layer,tick)=(fighter.layer,self.tick);
@@ -1256,7 +1264,7 @@ impl Match {
                     activate.push(layer);
                 } else {
                     fighter.alive = false;
-                    if let Some((by,at))=fighter.pushed_by { if self.tick<=at+90 && by!=fighter.id { knocks.push((by,fighter.id,true)); } }
+                    if let Some((by,at))=fighter.pushed_by { if self.tick<=at+60 && by!=fighter.id { knocks.push((by,fighter.id,true)); } }
                 }
             }
         }
@@ -1301,7 +1309,7 @@ impl Match {
         let semi_done = self.cup && self.cup_round==2 && {
             let n=self.fighters.iter().filter(|f|f.alive).count(); n>0 && n<=self.cup_quota };
         if semi_done {
-            self.over=true; self.reset_in=60; self.winner=None; self.last_alive.clear();
+            self.over=true; self.reset_in=RESULTS; self.winner=None; self.last_alive.clear();
             self.cup_score();
             return;
         }
@@ -1309,7 +1317,7 @@ impl Match {
             self.winner = winner.map(|fighter| fighter.id).or(tie);
             self.last_alive.clear();
             self.over = true;
-            self.reset_in = 60;
+            self.reset_in = RESULTS;
             if self.cup && !self.cup_scored { self.cup_score(); }
         }
     }

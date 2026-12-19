@@ -8,7 +8,7 @@
   let ctx=null, master, musicBus, sfxBus, noiseBuf, scene="menu", hot=false;
   const MUSIC={menu:"menu",survive:"survive",race1:"course1",race2:"course2",race3:"course3",race4:"course4",race5:"course5",results:"results"};
   const FILES={click:"sfx-click",beep:"sfx-beep",go:"sfx-go",respawn:"sfx-respawn",land:"sfx-land",push:"sfx-push",
-    hit:"sfx-hit",crack:"sfx-crack",drop:"sfx-drop",lava:"sfx-lava",win:"victory",finish:"victory",lose:"fail"};
+    hit:"sfx-hit",crack:"sfx-crack",drop:"sfx-drop",lava:"sfx-lava",win:"victory",finish:"sfx-go",knock:"sfx-push",lose:"fail"};
   const buffers=new Map(), loading=new Map();
   const last={};
   let current=null; // {name, source, gain}
@@ -25,6 +25,8 @@
     const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
     // Small effects load right away; music loads when it is needed.
     for(const f of new Set(Object.values(FILES))) if(f.startsWith("sfx-")) get(f);
+    // The jingles and the survival music next, a little later, so the first win or match isn't silent.
+    setTimeout(()=>{ get("victory").then(()=>get("fail")).then(()=>get("survive")).then(()=>get("results")); },2500);
     return true;
   }
   function get(file){
