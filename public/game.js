@@ -158,6 +158,7 @@ function movement() {
 }
 // ---- Local prediction: your own fighter reacts at once; the server only nudges it back. ----
 let rtt = 160;
+let lastPong = performance.now();
 // ---- Smoothing buffer: draw the world a little in the past and glide between snapshots. ----
 const TICK = 1000/30;
 const shots = [];          // {tick, at, data}
@@ -437,6 +438,56 @@ function sounds(data,me,was,prev){
     myTile=i;
   }
 }
+// Results screen: places for everyone, your XP and coins for the round.
+const deaths=new Map();let lastTick=0,shown=false,seasonBefore=null,seasonAsked=false;
+const resultsBox=byId("results");
+byId("results-ok").addEventListener("click",()=>{resultsBox.hidden=true;});
+async function seasonNow(){
+  try{const r=await fetch("/season",{cache:"no-store",headers:{"x-player":localStorage.getItem("last-one-player")||""}});return r.ok?(await r.json()).me:null;}catch{return null;}
+}
+function results(data){
+  if(data.tick<lastTick){deaths.clear();seasonAsked=false;}
+  lastTick=data.tick;
+  if(data.lobby) return;
+  const live=!data.over && !(data.starts_in>0);
+  if(live && !seasonAsked){seasonAsked=true;seasonNow().then(me=>{if(me)seasonBefore=me;});}
+  for(const f of data.fighters) if(!f.alive && !deaths.has(f.id)) deaths.set(f.id,data.tick);
+  if(live && shown && data.tick>15){resultsBox.hidden=true;shown=false;}
+  if(!data.over || shown) return;
+  shown=true;
+  const list=[...data.fighters];
+  if(data.race) list.sort((a,b)=>(a.place||99)-(b.place||99) || a.y-b.y);
+  else list.sort((a,b)=>(b.id===data.winner)-(a.id===data.winner) || (b.alive-a.alive) || (deaths.get(b.id)??1e9)-(deaths.get(a.id)??1e9));
+  const mine=list.findIndex(f=>f.id===you)+1;
+  byId("results-title").textContent=data.winner===you?"🏆 Победа!":mine?("Место "+mine+" из "+list.length):"Раунд окончен";
+  const ol=byId("results-list");ol.replaceChildren();
+  list.slice(0,8).forEach((f,i)=>{
+    const li=document.createElement("li");if(f.id===you)li.className="me";
+    const flag=document.createElement("i");flag.className="flag "+(f.flag||"XX");
+    const name=document.createElement("span");name.textContent=f.name||"Игрок";
+    const tag=document.createElement("b");tag.textContent=i===0&&(data.winner===f.id||f.place===1)?"🏆":(i+1)+"";
+    li.append(tag,flag,name);ol.append(li);
+  });
+  const reward=byId("results-reward");reward.textContent="";
+  resultsBox.hidden=false;
+  // The server writes this round into your history: show what it gave.
+  const start=Date.now();
+  const ask=()=>seasonNow().then(me=>{
+    const row=me?.history?.[0];
+    const fresh=row && me.rounds>(seasonBefore?.rounds??-1);
+    if(!fresh){ if(Date.now()-start<6000) setTimeout(ask,700); return; }
+    reward.textContent="+"+row.xp+" XP  ·  +"+(row.win?100:25)+" 🪙";
+    seasonBefore=me;
+  });
+  setTimeout(ask,500);
+}
+// Tap the dark area around a dialog to close it.
+document.addEventListener("click",e=>{
+  const d=e.target;
+  if(!(d instanceof HTMLDialogElement) || !d.open) return;
+  const r=d.getBoundingClientRect();
+  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) d.close();
+});
 function inviteUrl(){
   const url = new URL(location.href);
   url.search = new URLSearchParams({room, size: capacity.value,mode:mode.value});
@@ -496,6 +547,7 @@ byId("lobby").addEventListener("submit", event => {
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const profileData=new URLSearchParams({...profile(),skin:String(skin),guest:localStorage.getItem("last-one-player")||""});
   socket = new WebSocket(`${protocol}//${location.host}/ws/${capacity.value}/${mode.value==="race"&&!isFriends()?raceCode()+room.slice(0,20):room}?${profileData}`);
+  lastPong = performance.now();
   let serverError = "";
   socket.addEventListener("message", event => {
     const data = JSON.parse(event.data);
@@ -504,6 +556,7 @@ byId("lobby").addEventListener("submit", event => {
       status.textContent = serverError;
     } else if (data.pong !== undefined) {
       rtt = rtt*.7 + (performance.now()-data.pong)*.3;
+      lastPong = performance.now();
     } else if (data.you !== undefined) {
       you = data.you;
     } else if (data.tiles && !data.fighters) {
@@ -532,6 +585,7 @@ byId("lobby").addEventListener("submit", event => {
         else if (before.alive && !player.alive && !data.over) toast("🔥 Ты упал в лаву",true);
       }
       sounds(data,player,before,previous);
+      results(data);
       updateRoundHud(data,player);
       if(player?.alive && !data.starts_in && !data.lobby && data.tick>20) cameraTip();
       if (player) showFighter(player.skin ?? skin);
@@ -581,7 +635,7 @@ byId("lobby").addEventListener("submit", event => {
   });
   socket.addEventListener("close", () => {
     resetControls();
-    document.body.classList.remove("in-match","finished","friends-lobby");window.lastOneSound?.scene("menu");
+    document.body.classList.remove("in-match","finished","friends-lobby");window.lastOneSound?.scene("menu");byId("results").hidden=true;
     matchStatus.hidden = true;
     // A match toast (like the camera tip) must not linger over the menu.
     byId("toast").hidden = true;
@@ -778,7 +832,8 @@ const netWarning=document.createElement("div");
 netWarning.id="net-warning";netWarning.hidden=true;netWarning.textContent="📶 Связь пропала — переподключаемся…";
 document.body.append(netWarning);
 function draw(now) {
-  netWarning.hidden=!(latest && document.body.classList.contains("in-match") && now-receivedAt>1500);
+  // No snapshots for 1.5 s, or no answer to our pings for 5 s: the connection is stuck.
+  netWarning.hidden=!(latest && document.body.classList.contains("in-match") && (now-receivedAt>1500 || (socket?.readyState===WebSocket.OPEN && now-lastPong>5000)));
   if(document.hidden || (!latest && (skinPicker.open || now-lastDraw<16))){
     requestAnimationFrame(draw);return;
   }

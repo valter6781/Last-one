@@ -120,6 +120,11 @@ mod royale_tests {
         assert!(g.tiles.iter().any(|t| t.supports(f.x,f.y,g.tick)));
     }
     #[test]
+    fn rude_nicknames_are_replaced(){
+        for bad in ["хуй","Xуй","fuck you","Admin","п и з д а","Сука123","СуKа"] { assert_eq!(nickname(bad),"Игрок","{bad}"); }
+        for ok in ["Вася Пупкин","Skydrop","Mochi","Ракета","Сакура"] { assert_ne!(nickname(ok),"Игрок","{ok}"); }
+    }
+    #[test]
     fn only_the_tile_under_you_lights_up(){
         let mut g=duel();g.fighters[1].x=145.;
         let a=g.tiles.iter().position(|t|t.layer==0&&t.x.abs()<1.&&t.y.abs()<1.).unwrap();
@@ -420,7 +425,19 @@ fn nickname(input: &str) -> String {
         if result.chars().count()>=12 {break;}
     }
     let result=result.trim_end().to_string();
-    if result.is_empty() { "Игрок".to_owned() } else { result }
+    if result.is_empty() || rude(&result) { "Игрок".to_owned() } else { result }
+}
+/// Swear words and fake staff names are not allowed as nicknames (look-alike letters and
+/// spaces/dashes don't help).
+fn rude(name:&str)->bool{
+    let plain:String=name.to_lowercase().chars().filter(|c|c.is_alphanumeric()).map(|c| match c {
+        'a'=>'а','b'=>'в','c'=>'с','e'=>'е','h'=>'н','k'=>'к','m'=>'м','o'|'0'=>'о','p'=>'р','t'=>'т','x'=>'х','y'=>'у','3'=>'з','u'=>'и','6'=>'б','ё'=>'е',c=>c
+    }).collect();
+    let latin:String=name.to_lowercase().chars().filter(|c|c.is_ascii_alphanumeric()).map(|c|match c{'0'=>'o','1'=>'i','3'=>'e','4'=>'a','5'=>'s','@'=>'a',c=>c}).collect();
+    const RU:[&str;22]=["хуй","хуе","хуё","хуя","пизд","пезд","еба","ебл","ебу","ебн","бля","бляд","сука","суки","мудак","мудил","пидор","пидар","гандон","шлюх","залуп","дроч"];
+    const EN:[&str;14]=["fuck","fuk","shit","bitch","cunt","dick","pussy","nigg","fag","whore","slut","admin","moderator","support"];
+    const STAFF:[&str;4]=["админ","модер","поддержк","разработ"];
+    RU.iter().chain(STAFF.iter()).any(|w|plain.contains(w)) || EN.iter().any(|w|latin.contains(w))
 }
 impl Fighter {
     fn new(id: u64, bot: bool, slot: usize, _large: bool) -> Self {
@@ -519,7 +536,7 @@ const HUMAN_GRACE:u8=9;
 // Public rooms: 20 s to gather players before the first round, 12 s between rounds.
 // Short for now (user asked): 2 s before the first round and between rounds.
 const PUBLIC_WAIT:u16=60;
-const PUBLIC_NEXT:u16=60;
+const PUBLIC_NEXT:u16=120;
 // A readable fall to the next floor (about 1 s).
 const DROP:u8=30;
 fn arena(large:bool)->Vec<Tile>{
