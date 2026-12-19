@@ -81,7 +81,16 @@ export async function loadModel(config:ModelConfig,kind:Parameters<PrepareProtot
   let request=cache.get(url);
   if(!request){
     progress.total++;report();
-    request=loader.loadAsync(url).catch(error=>{cache.delete(url);throw error;});
+    // A flaky phone connection (or a server waking up) must not break the game: retry twice.
+    const attempt=async()=>{
+      let last:unknown;
+      for(let i=0;i<3;i++){
+        try{return await loader.loadAsync(i?url+(url.includes("?")?"&":"?")+"retry="+i:url);}
+        catch(error){last=error;await new Promise(r=>setTimeout(r,600*(i+1)));}
+      }
+      throw last;
+    };
+    request=attempt().catch(error=>{cache.delete(url);throw error;});
     request.then(()=>{progress.done++;report();},()=>{});
     cache.set(url,request);
   }
@@ -192,8 +201,14 @@ export async function loadArena(prepare:PreparePrototype,firstSkin?:string|null)
   };
   const configs=names.map(id=>({...skinConfig.defaults,...get(skinConfig.characters,id)}));
   const firstIndex=Math.max(0,names.indexOf(firstSkin??""));
+  // If your saved fighter can't be loaded, start with the default one instead of failing.
+  const loadFirst=()=>loadModel(configs[firstIndex],"character",prepare).catch(error=>{
+    if(firstIndex===0) throw error;
+    console.warn(error);
+    return loadModel(configs[0],"character",prepare);
+  });
   const [first,portraits,tiles,decor,wall]=await Promise.all([
-    loadModel(configs[firstIndex],"character",prepare),
+    loadFirst(),
     loadPortraits(configs),
     Promise.all(states.map(id=>loadModel({...tileConfig.defaults,...get(tileConfig.states,id)},"tile",prepare))),
     Promise.all(env.models.map(async config=>({model:await loadModel(config,"environment",prepare),config}))),
@@ -203,7 +218,7 @@ export async function loadArena(prepare:PreparePrototype,firstSkin?:string|null)
   const characters:LoadedModel[]=configs.map(()=>first);
   // Call once the game is up: fetch the rest, three at a time, so they never slow the start.
   const streamRest=async()=>{
-    const queue=configs.map((config,i)=>({config,i})).filter(({i})=>i!==firstIndex);
+    const queue=configs.map((config,i)=>({config,i})).filter(({config,i})=>i!==firstIndex||characters[i].config.id!==config.id);
     const worker=async()=>{for(let job=queue.shift();job;job=queue.shift()){
       try{const model=await loadModel(job.config,"character",prepare);characters[job.i]=model;window.dispatchEvent(new CustomEvent("last-one-model",{detail:job.i}));}catch{/* keep the stand-in */}
     }};

@@ -50,9 +50,12 @@ function layout(){
     s.width=(h-top)+"px";s.height=w+"px";s.top=top+"px";
     s.transformOrigin="top left";s.transform="rotate(90deg) translateY(-100%)";
   }else{
-    s.width=w+"px";s.height=(h-top)+"px";s.top=top+"px";
+    // Landscape: the game fills the whole screen (art under Telegram's Close/⋯ buttons);
+    // the game itself moves only its top buttons below them.
+    s.width=w+"px";s.height=h+"px";s.top="0px";
     s.transform="none";
   }
+  try{frame.contentWindow.lastOneInset?.();}catch{}
 }
 addEventListener("resize",layout);
 addEventListener("orientationchange",()=>setTimeout(layout,250));

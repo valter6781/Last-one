@@ -68,7 +68,7 @@ const embedded = window.parent !== window;
 const tgWindow = embedded ? window.parent : window;
 const tg = tgWindow.Telegram?.WebApp?.initData ? tgWindow.Telegram.WebApp : null;
 if (tg) {
-  if (!embedded) document.body.classList.add("telegram");
+  document.body.classList.add("telegram");
   tg.ready(); tg.expand();
   try { tg.disableVerticalSwipes?.(); } catch {}
   try { tg.requestFullscreen?.(); } catch {}
@@ -77,10 +77,14 @@ if (tg) {
   tg.setHeaderColor?.("#140b2c"); tg.setBackgroundColor?.("#140b2c");
   // Keep the HUD below Telegram's own Close / menu buttons in full screen.
   const inset=()=>{
-    // Inside the shell the frame already sits below Telegram's buttons.
-    const top=embedded?0:(tg.safeAreaInset?.top||0)+(tg.contentSafeAreaInset?.top||0);
+    // Inside the shell an upright (rotated) frame already sits below Telegram's buttons; a
+    // landscape frame fills the screen, so the top buttons move down instead.
+    let rotated=false;
+    try{rotated=embedded && !!window.frameElement && window.frameElement.style.transform!=="none";}catch{}
+    const top=rotated?0:(tg.safeAreaInset?.top||0)+(tg.contentSafeAreaInset?.top||0);
     document.documentElement.style.setProperty("--tg-top",top+"px");
   };
+  window.lastOneInset=inset;
   inset();
   window.lastOneLayout?.();
   tg.onEvent?.("safeAreaChanged",()=>{inset();window.lastOneLayout?.();});tg.onEvent?.("contentSafeAreaChanged",inset);tg.onEvent?.("fullscreenChanged",inset);
