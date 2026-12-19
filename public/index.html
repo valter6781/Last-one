@@ -70,9 +70,11 @@
     var shown=Date.now();
     window.lastOneSplash=function(v){ p=Math.max(p,Math.min(100,v)); bar.style.width=p+"%"; pct.textContent=Math.round(p)+"%"; txt.textContent=steps[Math.min(3,Math.floor(p/26))]; };
     var timer=setInterval(function(){ window.lastOneSplash(p+(92-p)*0.06); if(++t%10===0) tip.textContent=tips[(tips.indexOf(tip.textContent)+1)%tips.length]; },250);
+    var finished=false;
     window.lastOneSplashDone=function(){
+      if(finished) return; finished=true;
       var wait=Math.max(0,1200-(Date.now()-shown));
-      setTimeout(function(){ clearInterval(timer); window.lastOneSplash(100); setTimeout(function(){ var s=document.getElementById("splash"); s.classList.add("done"); setTimeout(function(){s.remove();},600); },250); },wait);
+      setTimeout(function(){ clearInterval(timer); window.lastOneSplash(100); setTimeout(function(){ var s=document.getElementById("splash"); if(!s) return; s.classList.add("done"); setTimeout(function(){s.remove();},600); },250); },wait);
     };
     // Never stay stuck on the splash.
     setTimeout(function(){ window.lastOneSplashDone(); },25000);
