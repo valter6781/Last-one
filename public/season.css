@@ -350,3 +350,10 @@ body.spectating .match-controls #stick,body.spectating .match-controls .actions,
 #track-pick button{flex:1 1 30%;font-size:11px;white-space:nowrap}
 html.tg-bar dialog[open]{max-height:calc(100dvh - var(--tg-top) - 20px)}
 .in-match #toast{top:30%}
+/* Kill feed */
+#feed{position:fixed;z-index:7;left:max(12px,env(safe-area-inset-left));top:calc(var(--tg-top,0px) + 58px);display:grid;gap:3px;pointer-events:none}
+#feed[hidden]{display:none}
+#feed div{background:#140b2ccc;border:1px solid #b48bff66;color:#fff;font:800 12px system-ui;padding:3px 9px;border-radius:9px;animation:feed-in .25s}
+#feed div.mine{border-color:#ffd23a;color:#ffe691}
+#feed div.me{border-color:#ff5a5a;color:#ffb0b0}
+@keyframes feed-in{from{transform:translateX(-20px);opacity:0}}

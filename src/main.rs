@@ -387,6 +387,10 @@ struct Fighter {
     // Race: one "jump while falling" rescue per fall.
     #[serde(skip)]
     rescue: bool,
+    // Who last pushed you and when (for the kill feed), and how many you knocked off.
+    #[serde(skip)]
+    pushed_by: Option<(u64,u32)>,
+    knocks: u16,
     // Ticks left before standing still starts to wear your tile (after landing on a floor).
     #[serde(skip)]
     settle: u8,
@@ -463,7 +467,7 @@ impl Fighter {
         let (q, r) = SPAWNS[slot % SPAWNS.len()];
         let (x, y) = tile_center(q, r);
         let elevation = 0.0;
-        Self { id, bot, alive: true, x, y, air: 0, flip:false, queued_flip:0, rescue:false, settle:0, lift:0., flip_origin:0., elevation,
+        Self { id, bot, alive: true, x, y, air: 0, flip:false, queued_flip:0, rescue:false, pushed_by:None, knocks:0, settle:0, lift:0., flip_origin:0., elevation,
             layer:0, drop_ticks:0, skill:0,recharge:0,shield:0,flash:0,last_skill:0,last_start:0,drop_to:None,bot_dir:[0.;2],bot_goal:[0.;2],bot_think:0,bot_pause:0,bot_pace:1., place:0, checkpoint:0, cooldown: 0, pulse: 0, velocity: [0.0; 2], slot, input: Input::default(), last_push: 0, last_jump: 0,
             last_dash: 0, facing: [0.0, -1.0], dash_cooldown: 0, dash_flash: 0,
             hit_flash: 0, skin: if bot { ((slot*3+1) as u8) % SKINS } else { 0 },
@@ -598,6 +602,7 @@ struct Match {
     cup_scored:bool,
     #[serde(skip)]
     last_alive:Vec<u64>,
+    feed:Vec<(u64,u64,bool,u32)>,
     // Changes every round so bots don't play every round the same way.
     #[serde(skip)]
     seed:u64,
@@ -739,7 +744,7 @@ impl Match {
         let large = capacity == LARGE_CAPACITY;
         let bots = if capacity == 4 { 2 } else { 3 };
         let tiles=arena(large);
-        Self {cup:false,cup_round:0,cup_quota:0,cup_out:vec![],cup_champion:None,cup_scored:false,last_alive:vec![],seed:0,race:false,track:0,mode:0,gates:vec![],finish_at:course::RACE_TICKS, fighters: (0..bots).map(|slot| Fighter::new(slot as u64, true, slot, large)).collect(), wear:vec![0;tiles.len()], tiles,breaking:vec![],
+        Self {feed:vec![],cup:false,cup_round:0,cup_quota:0,cup_out:vec![],cup_champion:None,cup_scored:false,last_alive:vec![],seed:0,race:false,track:0,mode:0,gates:vec![],finish_at:course::RACE_TICKS, fighters: (0..bots).map(|slot| Fighter::new(slot as u64, true, slot, large)).collect(), wear:vec![0;tiles.len()], tiles,breaking:vec![],
             tick: 0, winner: None, over: false, capacity, reset_in: 0, starts_in: 60,
             floors:[Some(0),None,None], friends:false, public:false, lobby:false, host:None, map_rev:0, solo:false }
     }
@@ -899,6 +904,7 @@ impl Match {
                 if self.cup { self.next_cup_round(); } else { self.build_map(); }
                 if self.race{ self.fighters.iter_mut().for_each(course::start); }
                 self.breaking.clear();
+                self.feed.clear();
                 self.floors=[Some(0),None,None];
                 self.tick = 0;
                 self.starts_in = 60;
@@ -1170,6 +1176,7 @@ impl Match {
             let human=!self.fighters[index].bot;
             let radius=if strong{148.}else if human{96.}else{76.};
             let lead=if human && !strong {14.} else {0.};
+            let pusher=self.fighters[index].id;
             let source=&self.fighters[index];
             let (x, y) = (source.x+source.facing[0]*lead, source.y+source.facing[1]*lead);
             let source_height=altitude(&self.fighters[index]);
@@ -1181,6 +1188,7 @@ impl Match {
                     let impulse=if strong{23.}else{11.0+8.0*(1.0-distance/radius)};
                     let direction = if distance < 0.1 { [1.0, 0.0] } else { unit(dx, dy) };
                     other.hit_flash = 12;
+                    other.pushed_by=Some((pusher,self.tick));
                     other.velocity[0] += direction[0] * impulse;
                     other.velocity[1] += direction[1] * impulse;
                 }
@@ -1194,6 +1202,7 @@ impl Match {
         }
         if self.mode>=2 { self.hazards(); }
         let mut activate=Vec::new();
+        let mut knocks:Vec<(u64,u64,bool)>=Vec::new();
         let mut steps:Vec<(u8,f32,f32)>=Vec::new();
         for fighter in &mut self.fighters {
             if fighter.alive && fighter.air == 0 {
@@ -1223,6 +1232,9 @@ impl Match {
                     fighter.grace-=1;
                 } else if fighter.layer<2{
                     fighter.layer+=1;fighter.drop_ticks=DROP;
+                    // Shoved off within the last 3 s: credit the pusher.
+                    if let Some((by,at))=fighter.pushed_by { if self.tick<=at+90 && by!=fighter.id { knocks.push((by,fighter.id,false)); } }
+                    fighter.pushed_by=None;
                     // The floor below catches a fighter who falls near one of its tiles.
                     let (layer,tick)=(fighter.layer,self.tick);
                     // Prefer a tile that will hold for a few seconds after landing; else any that holds.
@@ -1239,6 +1251,7 @@ impl Match {
                     activate.push(layer);
                 } else {
                     fighter.alive = false;
+                    if let Some((by,at))=fighter.pushed_by { if self.tick<=at+90 && by!=fighter.id { knocks.push((by,fighter.id,true)); } }
                 }
             }
         }
@@ -1254,6 +1267,13 @@ impl Match {
             }
         }
         for layer in activate { self.activate_floor(layer); }
+        // Kill feed: "X столкнул Y" (true = into the lava), newest last, a few seconds long.
+        for (by,victim,lava) in knocks {
+            self.feed.push((by,victim,lava,self.tick));
+            if let Some(f)=self.fighters.iter_mut().find(|f|f.id==by) { f.knocks+=1; }
+        }
+        let tick=self.tick;
+        self.feed.retain(|e|tick<e.3+150);
         // If a floor has completely gone, the one below must already be live.
         for layer in 1..3u8 {
             if self.floors[layer as usize].is_none() && self.floors[layer as usize-1].is_some()

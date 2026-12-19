@@ -84,9 +84,10 @@ impl Player{
         }else if win{1}else{(alive+1).max(2).min(game.capacity)};
         let survived=game.capacity-place;
         let points=(survived*30/(game.capacity-1)) as u32+if win{15}else{0};
-        let xp=40+points;
+        // Knocking rivals off pays too.
+        let xp=40+points+15*p.knocks as u32;
         self.name=p.name.clone();self.flag=p.flag.clone();self.skin=p.skin;
-        self.coins+=if win {100}else{25};
+        self.coins+=(if win {100}else{25})+10*p.knocks as u32;
         self.rounds+=1;self.wins+=win as u32;self.points+=points;self.xp+=xp;
         self.actions[0]=1;
         if place<=3{self.actions[4]=1;}

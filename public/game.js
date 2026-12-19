@@ -452,6 +452,31 @@ function sounds(data,me,was,prev){
     myTile=i;
   }
 }
+// Kill feed ("Mochi столкнул Rin") and the final-three moment in survival.
+const feedBox=document.createElement("div");feedBox.id="feed";document.body.append(feedBox);
+let feedKey="",finalShown=false;
+function feedAndFinal(data){
+  const name=id=>data.fighters.find(f=>f.id===id)?.name||"Игрок";
+  const items=(data.feed||[]).slice(-4);
+  const key=items.map(e=>e.join(",")).join(";");
+  if(key!==feedKey){
+    feedKey=key;
+    feedBox.replaceChildren(...items.map(([by,victim,lava])=>{
+      const d=document.createElement("div");
+      d.className=(by===you?"mine ":"")+(victim===you?"me ":"");
+      d.textContent=(lava?"🔥 ":"👊 ")+name(by)+" столкнул "+name(victim);
+      return d;
+    }));
+    const last=items[items.length-1];
+    if(last && last[0]===you) window.lastOneSound?.play("finish");
+  }
+  feedBox.hidden=!document.body.classList.contains("in-match")||!items.length;
+  if(data.tick<30) finalShown=false;
+  const alive=data.fighters.filter(f=>f.alive).length;
+  const final=!data.race && !data.over && !data.starts_in && alive<=3 && alive>1 && data.fighters.length>=4;
+  if(final && !finalShown){ finalShown=true; toast("🔥 Осталось трое!"); window.lastOneSound?.play("go"); }
+  window.lastOneSound?.intense?.(final);
+}
 // Results screen: places for everyone, your XP and coins for the round.
 const deaths=new Map();let lastTick=0,shown=false,seasonBefore=null,seasonAsked=false;
 const resultsBox=byId("results");
@@ -497,7 +522,8 @@ function results(data){
     const fresh=row && me.rounds>(seasonBefore?.rounds??-1);
     if(!fresh){ if(Date.now()-start<6000) setTimeout(ask,700); return; }
     const t=row.time?(" · ⏱ "+Math.floor(row.time/1800)+":"+String(Math.floor(row.time/30)%60).padStart(2,"0")+"."+Math.floor(row.time%30/3)):"";
-    reward.textContent="+"+row.xp+" XP  ·  +"+(row.win?100:25)+" 🪙"+t+(row.record?"  🔥 Новый рекорд!":"");
+    const kn=data.fighters.find(f=>f.id===you)?.knocks||0;
+    reward.textContent="+"+row.xp+" XP  ·  +"+((row.win?100:25)+10*kn)+" 🪙"+(kn?"  ·  👊 "+kn:"")+t+(row.record?"  🔥 Новый рекорд!":"");
     seasonBefore=me;
   });
   setTimeout(ask,500);
@@ -610,6 +636,7 @@ byId("lobby").addEventListener("submit", event => {
         else if (before.alive && !player.alive && !data.over) toast("🔥 Ты упал в лаву",true);
       }
       sounds(data,player,before,previous);
+      feedAndFinal(data);
       results(data);
       updateRoundHud(data,player);
       if(player?.alive && !data.starts_in && !data.lobby && data.tick>20) cameraTip();

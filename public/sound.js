@@ -4,6 +4,7 @@
   const load=(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:Math.max(0,Math.min(1,Number(v)));}catch{return d;}};
   let musicLevel=load("last-one-music",.5), sfxLevel=load("last-one-sfx",.8);
   const last={};
+  let hot=false;
   let ctx=null, master, musicBus, sfxBus, noiseBuf, scene="menu", nextNote=0, step=0, timer=null;
 
   function init(){
@@ -66,7 +67,7 @@
   const midi=n=>440*Math.pow(2,(n-69)/12);
   function schedule(){
     if(!ctx||scene==="off"||musicLevel<=0){ return; }
-    const song=SONGS[scene]; const beat=60/song.bpm/2; // eighth notes
+    const song=SONGS[scene]; const beat=60/(song.bpm*(hot&&scene==="match"?1.18:1))/2; // eighth notes
     // After a pause (volume at 0, hidden tab) skip the missed notes instead of playing them all at once.
     if(nextNote<ctx.currentTime-.1) nextNote=ctx.currentTime+.05;
     while(nextNote<ctx.currentTime+.25){
@@ -101,6 +102,8 @@
     setMusic(v){ musicLevel=v; try{localStorage.setItem("last-one-music",String(v));}catch{} if(musicBus) musicBus.gain.setTargetAtTime(v*.32,ctx.currentTime,.05); },
     setSfx(v){ sfxLevel=v; try{localStorage.setItem("last-one-sfx",String(v));}catch{} if(sfxBus) sfxBus.gain.setTargetAtTime(v*.9,ctx.currentTime,.05); },
     get music(){return musicLevel;}, get sfx(){return sfxLevel;},
+    // The last few players: faster music.
+    intense(on){ hot=Boolean(on); },
   };
   // Every menu button clicks.
   document.addEventListener("click",e=>{ if(e.target instanceof Element && e.target.closest("button,select,.menu-card")) window.lastOneSound.play("click"); },true);
