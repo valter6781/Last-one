@@ -609,7 +609,7 @@ class Arena3D {
         const heading=before && frame.tick>0?this.actors.get(player.id)?.angle:undefined;
         this.chase.start(x,z,frame.race?Math.PI:heading);
       }
-      const eye=this.chase.update(dt,x,z,floor,height,this.camera.aspect,start);
+      const eye=this.chase.update(dt,x,z,floor,height,this.camera.aspect,start,Boolean(frame.race));
       if(!frame.race){
         // Keep the camera inside the crater: slide it towards the fighter rather than into the rock.
         const limit=this.largeArena?560:300;
@@ -1074,7 +1074,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-57";
+    runtime.src="game.js?v=land-58";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

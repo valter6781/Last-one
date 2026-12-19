@@ -383,3 +383,4 @@ body.in-match .gift-card{display:none}
 /* Phone thumbs: track chips tall enough to hit; long dialogs scroll inside the screen. */
 #track-pick button{min-height:40px}
 dialog[open]{max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain}
+.tips-card .join-name{display:block;width:100%;box-sizing:border-box;margin:10px 0 12px;padding:10px 12px;border-radius:12px;border:2px solid #7a63cf;background:#1c1346;color:#fff;font-size:18px;font-weight:800;text-align:center}

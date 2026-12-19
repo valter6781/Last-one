@@ -182,7 +182,7 @@ export class ChaseCamera {
     document.getElementById("camera-home")?.addEventListener("click",()=>this.reset(),{signal});
   }
 
-  update(dt:number,x:number,z:number,floor:number,jump:number,aspect:number,snap=false){
+  update(dt:number,x:number,z:number,floor:number,jump:number,aspect:number,snap=false,race=false){
     this.turn((Number(this.keys.has("KeyF"))-Number(this.keys.has("KeyQ")))*dt*2.45,0);
     this.sinceManual+=dt;
     // Gentle follow: while you keep running roughly away from the camera, it slowly settles
@@ -205,8 +205,9 @@ export class ChaseCamera {
     const height=floor+jump*.42;
     this.y=snap?height:this.followY.step(this.y,height,dt,17);
     const portrait=clamp(1/Math.max(.4,aspect)-1,0,1);
-    const radius=this.distance*(1+.14*portrait);
-    const pitch=this.pitch+portrait*.065;
+    // On the course: a little higher and farther, so you see the next jump over your own head.
+    const radius=this.distance*(1+.14*portrait)*(race?1.12:1);
+    const pitch=this.pitch+portrait*.065+(race?.13:0);
     const reach=radius*Math.cos(pitch);
     return {x:this.x-Math.sin(this.yaw)*reach,y:this.y+29+Math.sin(pitch)*radius,
       z:this.z-Math.cos(this.yaw)*reach,pitch:pitch-.098,yaw:this.yaw+Math.PI};

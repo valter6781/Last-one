@@ -5,13 +5,18 @@ use serde_json::{json,Value};
 use std::{collections::HashMap,time::{SystemTime,UNIX_EPOCH},fs,path::PathBuf};
 use tokio::sync::watch;
 
-// The pass costs more than its rewards pay back (7 500 vs 5 100 coins plus levels).
-const PRICES:[u32;4]=[7500,300,450,500];
-// Player levels: each level needs 25 XP more than the last (25, 50, 75 ...) and pays 100/125/150 coins.
+// Economy, paced for an active player (~15 rounds a day): about 400 coins a day, so one ability
+// takes about a week and everything (pass + three abilities = 14 500) about a month.
+// The pass (4 000) pays back 5 100 over 15 steps of 1 000 XP (about two weeks of play).
+const PRICES:[u32;4]=[4000,2500,3500,4500];
+pub const PASS_STEP:u32=1000;
+// Coins per round: a win, any other finish, each rival you knock off.
+const WIN_COINS:u32=50; const ROUND_COINS:u32=10; const KNOCK_COINS:u32=5;
+// Player levels: each level needs 25 XP more than the last (25, 50, 75 ...) and pays 20/30/40 coins.
 const LEVEL_STEP:u32=25;
 const MAX_LEVEL:u32=60;
 fn level_of(xp:u32)->u32{ let mut l=0; while l<MAX_LEVEL && xp>=LEVEL_STEP*(l+1)*(l+2)/2 {l+=1;} l }
-fn level_reward(level:u32)->u32{ [100,125,150][((level.max(1)-1)%3) as usize] }
+fn level_reward(level:u32)->u32{ [20,30,40][((level.max(1)-1)%3) as usize] }
 const GOALS:[u32;5]=[1,5,3,3,1];
 const XP:[u32;5]=[60,45,40,40,75];
 const REWARDS:[u32;15]=[100,150,200,150,300,200,250,250,350,400,300,400,500,600,1000];
@@ -39,7 +44,7 @@ struct Player{
     streak:u32,
 }
 /// Coins for the daily gift on day N of a streak (grows for a week).
-pub fn gift(streak:u32)->u32{ 50+25*streak.min(7).saturating_sub(1) }
+pub fn gift(streak:u32)->u32{ 20+10*streak.min(7).saturating_sub(1) }
 impl Player{
     fn reset_day(&mut self,today:u64){
         if self.date!=today{self.date=today;self.actions=[0;5];self.daily=[false;5];}
@@ -75,7 +80,7 @@ impl Player{
             "level" if self.levels<level_of(self.xp)=>{
                 while self.levels<level_of(self.xp){self.levels+=1;self.coins+=level_reward(self.levels);}
             }
-            "pass" if self.premium && i<REWARDS.len() && self.xp>=100*(i as u32+1) && !self.rewards[i]=>{
+            "pass" if self.premium && i<REWARDS.len() && self.xp>=PASS_STEP*(i as u32+1) && !self.rewards[i]=>{
                 self.rewards[i]=true;self.coins+=REWARDS[i];
             }
             _=>return false
@@ -99,7 +104,7 @@ impl Player{
         // Knocking rivals off pays too.
         let xp=40+points+15*p.knocks as u32;
         self.name=p.name.clone();self.flag=p.flag.clone();self.skin=p.skin;
-        self.coins+=(if win {100}else{25})+10*p.knocks as u32;
+        self.coins+=(if win {WIN_COINS}else{ROUND_COINS})+KNOCK_COINS*p.knocks as u32;
         self.rounds+=1;self.wins+=win as u32;self.points+=points;self.xp+=xp;
         self.actions[0]=1;
         if place<=3{self.actions[4]=1;}
@@ -188,7 +193,7 @@ impl Season{
         let pending:u32=(me.levels+1..=level).map(level_reward).sum();
         let gift_ready=me.gift_day!=day();
         let next_streak=if me.gift_day+1==day() {me.streak+1} else {1};
-        Json(json!({"me":me,"rank":rank,"top":top,"records":records,"gift":{"ready":gift_ready,"day":if gift_ready{next_streak}else{me.streak},"coins":gift(if gift_ready{next_streak}else{me.streak})},"goals":GOALS,"xp":XP,"rewards":REWARDS,"prices":PRICES,
+        Json(json!({"me":me,"rank":rank,"top":top,"records":records,"gift":{"ready":gift_ready,"day":if gift_ready{next_streak}else{me.streak},"coins":gift(if gift_ready{next_streak}else{me.streak})},"goals":GOALS,"xp":XP,"rewards":REWARDS,"prices":PRICES,"pass_step":PASS_STEP,"pay":[WIN_COINS,ROUND_COINS,KNOCK_COINS],
             "level":{"now":level,"from":floor,"next":next,"pending":pending,"max":MAX_LEVEL}}))
     }
 }
@@ -222,19 +227,19 @@ mod tests{
         p.reset_day(2);
         assert!(!p.claim("task",0));
         assert!(!p.claim("pass",0));
-        p.premium=true;p.xp=40;p.actions[0]=1;
+        p.premium=true;p.xp=PASS_STEP-60;p.actions[0]=1;
         assert!(p.claim("task",0));
         assert!(!p.claim("task",0));
         assert!(p.claim("pass",0));
         assert!(!p.claim("pass",0));
         p.reset_day(3);
-        assert_eq!((p.actions[0],p.coins,p.xp),(0,100,100));
+        assert_eq!((p.actions[0],p.coins,p.xp),(0,100,PASS_STEP));
         assert!(!p.claim("pass",0));
     }
     #[test]
     fn goals_shop_and_pass_are_atomic(){
         let mut p=Player::default();
-        p.xp=100;
+        p.xp=PASS_STEP;
         assert!(!p.claim("pass",0));
         assert!(!p.claim("equip",2));
         assert!(!p.claim("goal",0));
@@ -244,13 +249,14 @@ mod tests{
         p.played+=1;
         assert!(p.claim("goal",1));assert_eq!(p.coins,500);
         assert!(!p.claim("buy",0));
-        p.coins+=7400;
+        p.coins+=3900;
         assert!(p.claim("buy",0));assert_eq!(p.coins,400);
         assert!(p.claim("pass",0));assert_eq!(p.coins,500);
+        assert!(!p.claim("buy",1));p.coins+=2000;
         assert!(p.claim("buy",1));assert_eq!(p.equipped,1);
-        assert_eq!(p.coins,200);p.coins+=1200;
+        assert_eq!(p.coins,0);p.coins+=1200;
         assert!(!p.claim("buy",1));assert!(!p.claim("buy",0));
-        assert_eq!(p.coins,1400);
+        assert_eq!(p.coins,1200);
     }
     #[test]
     fn levels_need_more_xp_each_time_and_pay_coins(){
@@ -258,7 +264,7 @@ mod tests{
         let mut p=Player::default();
         assert!(!p.claim("level",0));
         p.xp=150;
-        assert!(p.claim("level",0));assert_eq!((p.levels,p.coins),(3,100+125+150));
+        assert!(p.claim("level",0));assert_eq!((p.levels,p.coins),(3,20+30+40));
         assert!(!p.claim("level",0));
     }
     #[test]

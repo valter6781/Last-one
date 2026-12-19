@@ -47,7 +47,10 @@ const knob = byId("knob");
 const nickname=byId("nickname"), country=byId("country");
 const flags={XX:"Без флага",UA:"Украина",PL:"Польша",JP:"Япония",DE:"Германия",FR:"Франция",IT:"Италия",NL:"Нидерланды",CA:"Канада",US:"США",GB:"Великобритания",BR:"Бразилия",ES:"Испания"};
 for(const [key,name] of Object.entries(flags))country.add(new Option(name,key));
-const defaultNick="Игрок"+Math.floor(1000+Math.random()*9000);
+const firstVisit=!localStorage.getItem("last-one-nick");
+// In Telegram start with the player's own first name, not "Игрок1234".
+const tgName=(()=>{try{const w=window.parent!==window?window.parent:window;return (w.Telegram?.WebApp?.initDataUnsafe?.user?.first_name||"").replace(/[^\p{L}\p{N} _-]/gu,"").trim().slice(0,12);}catch{return "";}})();
+const defaultNick=tgName||"Игрок"+Math.floor(1000+Math.random()*9000);
 nickname.value=localStorage.getItem("last-one-nick")||defaultNick;
 country.value=localStorage.getItem("last-one-country")||"XX";
 // Same rule as the server: no swear words or fake staff names (look-alike letters don't help).
@@ -456,6 +459,7 @@ function sounds(data,me,was,prev){
 // First launch: three short tips (once).
 (()=>{
   try{ if(localStorage.getItem("last-one-tips")) return; }catch{ return; }
+  if(isFriends() && firstVisit) return; // the invite card comes first
   const tips=[
     ["🕹️","Как играть","Левый палец — бег (джойстик где коснёшься). Справа: «Прыжок» (два раза — сальто), «Нырок» и «Толчок»."],
     ["🔥","Выживание","Плитка под тобой загорается и падает. Не стой на месте, сталкивай соперников в лаву — последний на поле побеждает."],
@@ -549,7 +553,7 @@ function results(data){
     if(!fresh){ if(Date.now()-start<6000) setTimeout(ask,700); return; }
     const t=row.time?(" · ⏱ "+Math.floor(row.time/1800)+":"+String(Math.floor(row.time/30)%60).padStart(2,"0")+"."+Math.floor(row.time%30/3)):"";
     const kn=data.fighters.find(f=>f.id===you)?.knocks||0;
-    reward.textContent="+"+row.xp+" XP  ·  +"+((row.win?100:25)+10*kn)+" 🪙"+(kn?"  ·  👊 "+kn:"")+t+(row.record?"  🔥 Новый рекорд!":"");
+    reward.textContent="+"+row.xp+" XP  ·  +"+((row.win?50:10)+5*kn)+" 🪙"+(kn?"  ·  👊 "+kn:"")+t+(row.record?"  🔥 Новый рекорд!":"");
     seasonBefore=me;
   });
   setTimeout(ask,500);
@@ -978,4 +982,19 @@ function draw(now) {
 }
 requestAnimationFrame(draw);
 // Someone opened a friends link: join that room straight away.
-if(isFriends()) setTimeout(()=>byId("lobby").requestSubmit(),0);
+// A first-time friend picks a name first (one tap if the suggested one is fine).
+if(isFriends()){
+  if(!firstVisit) setTimeout(()=>byId("lobby").requestSubmit(),0);
+  else{
+    const wrap=document.createElement("div");wrap.className="tips";
+    const card=document.createElement("div");card.className="tips-card";wrap.append(card);
+    const h=document.createElement("h2");h.textContent="👋 Тебя позвали в LAST ONE";
+    const p=document.createElement("p");p.textContent="Как тебя будут видеть друзья?";
+    const input=document.createElement("input");input.className="join-name";input.maxLength=12;input.value=nickname.value;input.autocomplete="off";
+    const go=document.createElement("button");go.type="button";go.textContent="Войти в комнату";
+    go.onclick=()=>{ if(rudeName(input.value)){toast("Такой ник нельзя",true);return;} nickname.value=input.value;identity=profile();
+      try{localStorage.setItem("last-one-tips","1");}catch{} document.querySelectorAll(".tips").forEach(x=>x.remove());byId("lobby").requestSubmit(); };
+    input.addEventListener("keydown",e=>{if(e.key==="Enter")go.click();});
+    card.append(h,p,input,go);document.body.append(wrap);
+  }
+}
