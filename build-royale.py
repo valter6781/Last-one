@@ -325,8 +325,8 @@ if hero in ['hoodie','ninja','panda','cat','dino','bunny']:
         line(head,hood(.216,.175,.218,.08,taper),.009,'292039' if hero=='panda' else 'a24b56' if hero=='cat' else '984d42',True)
 if hero=='hoodie':
     for side in sides:
-        oval(head,(side*.087,.078,.245),(.024,.068,.011),sun,.68,-.115)
-        oval(head,(side*.087,.078,.252),(.018,.058,.009),'fff8a0l',.68,-.115)
+        # Only the two glowing eyes (the old orange rims showed up as a second pair above them).
+        oval(head,(side*.087,.078,.252),(.02,.06,.009),'fff8a0l',.68,-.115)
         line(spine,[(side*.074,.286,.13),(side*.083,.245,.147),(side*.091,.205,.155)],.006,black)
         oval(spine,(side*.091,.203,.155),(.009,.014,.009),gold)
         oval(spine,(side*.078,.25,.14),(.014,.014,.01),black)

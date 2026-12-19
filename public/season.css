@@ -306,8 +306,9 @@ input,textarea,[contenteditable=true]{-webkit-user-select:text;user-select:text;
    Close button (left, ends ~175px) and its ⋯ button (right, starts ~150px from the edge). */
 html.tg-bar body.telegram:not(.in-match) main>header{padding-top:var(--tg-row)!important}
 html.tg-bar body.telegram:not(.in-match) main>header h1{position:absolute;left:var(--gap);top:calc(var(--tg-top) + 4px);margin:0}
-html.tg-bar body.telegram:not(.in-match) header .profile{margin-left:auto;margin-right:142px;height:36px}
-html.tg-bar body.telegram:not(.in-match) header #settings{position:absolute;right:max(12px,env(safe-area-inset-right));top:var(--tg-row);height:36px}
+html.tg-bar body.telegram:not(.in-match) header .profile{margin-left:auto;margin-right:206px;height:36px}
+/* The gear sits left of Telegram's ⋯ button (which is ~146px from the right edge), never under it. */
+html.tg-bar body.telegram:not(.in-match) header #settings{position:absolute;right:154px;top:var(--tg-row);height:36px}
 html.tg-bar body.telegram:not(.in-match) #lobby{top:0!important}
 html.tg-bar body.telegram:not(.in-match) #lobby #purse{top:var(--tg-row)!important;left:max(186px,calc(env(safe-area-inset-left) + 130px))!important;right:auto!important;bottom:auto!important;transform:none!important;height:36px}
 html.tg-bar body.telegram:not(.in-match) #lobby #store{top:var(--tg-row)!important;left:calc(max(186px,calc(env(safe-area-inset-left) + 130px)) + 132px)!important;right:auto!important;bottom:auto!important;height:36px;padding:4px 12px}

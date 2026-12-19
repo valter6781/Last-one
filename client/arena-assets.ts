@@ -77,7 +77,7 @@ function prepareAnimatedPack(scene:T.Group){
 const progress={total:0,done:0};
 const report=()=>window.dispatchEvent(new CustomEvent("last-one-loading",{detail:{...progress}}));
 export async function loadModel(config:ModelConfig,kind:Parameters<PreparePrototype>[2],prepare:PreparePrototype):Promise<LoadedModel>{
-  const url="/assets/models/"+config.file+(config.file.startsWith("royale/")?"?v=islands-20":"");
+  const url="/assets/models/"+config.file+(config.file.startsWith("royale/")?"?v=islands-21":"");
   let request=cache.get(url);
   if(!request){
     progress.total++;report();
@@ -115,7 +115,6 @@ export async function loadModel(config:ModelConfig,kind:Parameters<PrepareProtot
         if(m instanceof T.MeshBasicMaterial){m.toneMapped=false; return;}
         if(!(m instanceof T.MeshStandardMaterial))return;
         const light=config.id;
-        const color=light==="hoodie"?"vec3(1.,.22,.008)":light==="ninja"?"vec3(.002,.18,.52)":"vec3(0.)";
         m.customProgramCacheKey=()=>"royale-"+light;
         m.onBeforeCompile=shader=>{
           shader.vertexShader="varying vec3 xyz;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\n xyz=position;");
@@ -141,8 +140,6 @@ export async function loadModel(config:ModelConfig,kind:Parameters<PrepareProtot
               outgoingLight+=vec3(.023,.093,.31)*stripe*max(0.,refl.z)*smoothstep(-.75,.6,-refl.x)+vec3(.074,.01,.24)*arc*smoothstep(-.91,.66,refl.x);
               outgoingLight+=vec3(.06,.35,.65)*pow(1.-max(.0,dot(normal,view)),2.);
             }`:""}
-            vec2 dist=vec2(abs(xyz.x)-.088,max(abs(xyz.y-.08)-.042,0.));
-            outgoingLight+=${color}*.89*exp(-dot(dist,dist)*690.)*smoothstep(.215,.235,xyz.z);
             #include <opaque_fragment>`);
         };
       });
