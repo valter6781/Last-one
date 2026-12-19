@@ -21,7 +21,7 @@ ANIMALS={
  'redpanda':dict(coat='c24a2a',edge='d8643e',belly='4a2a22',mask=True,ears='point_white',eyes='cute',snout='redpanda',hp='1d6f6c',hpl='3fe0d0l',tail='ringed'),
  'orca':    dict(coat='1e2438',edge='2c3450',belly='f1f4f8',mask=True,ears=None,eyes='orca',snout='orca',hp='233a78',hpl='5a9bffl',tail='fluke',fin=True),
  'badger':  dict(coat='3a3a40',edge='52525a',belly='75757e',mask=False,ears='round_white',top='badger',hp='2a2a30',hpl='ff8a1el',tail='thin',claws=True),
- 'panther': dict(coat='1c1b24',edge='2a2934',belly='24232e',mask=True,ears='point',eyes='b85cffl',snout='cat',hp='2a2440',hpl='a05cffl',tail='long'),
+ 'panther': dict(coat='1c1b24',edge='2a2934',belly='24232e',mask=True,ears='point',eyes='d6ff4al',snout='cat',muzzle='8e8b9e',hp='2a2440',hpl='a05cffl',tail='long'),
  'cyberpanther': dict(coat='16151d',edge='24232e',belly='1e1d27',mask=True,ears='point',eyes='visor:b85cffl',snout='cat',hp='241f38',hpl='b070ffl',tail='long',glow='b070ffl'),
  'cyberwolf': dict(coat='26282f',edge='34363f',belly='3a3c46',mask=False,ears='point',top='wolf',hp='3a1a14',hpl='ff6a1el',tail='bushy',claws=True,glow='ff8a1el',visor='ff9a3ag'),
  'travelpanda': dict(coat='c24a2a',edge='d8643e',belly='4a2a22',mask=True,ears='point_white',eyes='cute',snout='redpanda',hp='1d6f6c',hpl='3fe0d0l',tail='ringed',travel=True),
@@ -605,6 +605,9 @@ elif hero=='banana':
         g['nodes'][leg]['translation']=[.025+side*.108,.21,0]
         g['nodes'][leg]['scale']=[1.,.85,1.]
         oval(arm,(side*.059,-.043,.01),(.045,.115,.047),'ffc514',.8,side*.73)
+        # A proper arm from inside the peel out to the glove, with a dark cuff like the other fighters.
+        tube('arm',arm,[(-side*.03,.03,0),(side*.02,-.015,.008),(side*.06,-.05,.016),(side*.095,-.082,.024)],.034,.034,'e8a400')
+        oval(arm,(side*.093,-.08,.024),(.044,.022,.044),'28102a',.7,side*.75)
         oval(arm,(side*.116,-.103,.027),(.068,.078,.071),'28102a',.81,side*.45)
         oval(arm,(side*.081,-.091,.076),(.028,.046,.029),'391530',.94)
         oval(leg,(0,-.062,0),(.043,.109,.05),'ffb713')
@@ -751,15 +754,23 @@ elif hero=='panda':
     for x in [-.121,-.052,.052,.121]:
         oval(spine,(x,.215,-.19),(.009,.032,.035),'f6d583' if abs(x)<.1 else '417525',.59)
 elif spider:
-    # Four jointed spider legs on the back, plus an hourglass mark.
+    # Eight jointed legs (four per side) growing from the sides of the body, bent at the knee, feet on the ground.
     for side in sides:
-        for k,(y,dy) in enumerate([(.215,.11),(.135,-.02)]):
-            pts=[(side*.06,y,-.15),(side*(.21+.02*k),y+dy+.08,-.21),(side*(.36+.03*k),y+dy+.02,-.22),(side*(.42+.04*k),y-.12+dy*.3,-.19)]
-            line(spine,pts,.023-.004*k,'2a2d36')
-            for q in pts[1:3]:
-                oval(spine,q,(.022,.022,.022),'3b3f4b',.7)
-                oval(spine,(q[0],q[1],q[2]-.004),(.01,.01,.024),cyan)
-            oval(spine,pts[-1],(.014,.02,.014),cyan,.7)
+        for k,deg in enumerate([34,10,-14,-40]):
+            a=math.radians(deg); dx,dz=math.cos(a),math.sin(a)
+            yb=.12-.012*abs(k-1.5)
+            base=(side*.15*dx,yb,.115*dz-.01)
+            knee=(side*(.15+.22)*dx,yb+.11,(.115+.22)*dz-.01)
+            mid=(side*(.15+.31)*dx,yb+.0,(.115+.31)*dz-.01)
+            foot=(side*(.15+.37)*dx,-.24,(.115+.37)*dz-.01)
+            pts=[base,((base[0]+knee[0])/2,(base[1]+knee[1])/2+.025,(base[2]+knee[2])/2),knee]
+            tube('leg',spine,pts,.03,.03,'2a2d36')
+            tube('leg',spine,[knee,mid,foot],.024,.024,'2a2d36')
+            oval(spine,base,(.036,.036,.036),'2a2d36',.8)
+            oval(spine,knee,(.032,.032,.032),'3b3f4b',.7)
+            oval(spine,mid,(.025,.025,.025),'3b3f4b',.7)
+            oval(spine,((knee[0]+mid[0])/2,(knee[1]+mid[1])/2+.022,(knee[2]+mid[2])/2),(.026,.008,.026),cyan,.7)
+            oval(spine,(foot[0],foot[1]+.004,foot[2]),(.017,.022,.017),cyan,.7)
     oval(spine,(0,.185,-.152),(.034,.03,.01),cyan,.7)
     oval(spine,(0,.118,-.152),(.028,.026,.01),cyan,.7)
     # A web-thread line across the chest and a lime belt buckle.
@@ -945,18 +956,28 @@ def crown(cy):
 if dragon:
     # Gold horns, goggles on the brow, wings, a flaming tail tip and a black vest with orange trim.
     for side in sides:
-        base=crown_y(side*.15,.02)
-        loft(head,[(crown_y(side*.2,.02)-.03,.052,.052,side*.148,.02),(base+.03,.05,.05,side*.15,.02),(base+.11,.032,.032,side*.2,0.),(base+.19,.006,.006,side*.25,-.03)],'d8a24a')
-        oval(head,(side*.15,base+.004,.02),(.058,.03,.058),'d8a24a',.7)
+        # Horns rooted in the hood surface: the base sinks into the cowl under a wide collar.
+        base=crown_y(side*.15,.06)
+        loft(head,[(base-.06,.056,.056,side*.14,.06),(base+.025,.052,.052,side*.15,.06),(base+.1,.034,.034,side*.195,.045),(base+.18,.006,.006,side*.245,.02)],'d8a24a')
+        oval(head,(side*.15,base-.004,.06),(.068,.034,.068),'d8a24a',.7)
         oval(head,(side*.15,.40,.14),(.055,.042,.03),'2b2b33m',.7)
         oval(head,(side*.15,.40,.16),(.045,.032,.02),'ff9a3ag',.7)
         oval(head,(side*.13,crown_y(side*.13,0)+.012,.0),(.012,.03,.012),'ff8a1e',.7)
-        # Wing: bony arm and an orange membrane behind the shoulders.
-        wing=[(side*.05,.25),(side*.22,.4),(side*.44,.42),(side*.4,.27),(side*.33,.17),(side*.2,.12),(side*.07,.14)]
-        patch(spine,wing,-.19,'ff7a3c',.008)
-        line(spine,[(side*.05,.25,-.18),(side*.22,.4,-.2),(side*.44,.42,-.2)],.014,'c8361f')
-        for q in [(.4,.27),(.33,.17),(.2,.12)]:
-            line(spine,[(side*.22,.4,-.2),(side*q[0],q[1],-.2)],.007,'c8361f')
+        # Wing: bony arm and a two-sided orange membrane rooted on the back, swept out and back.
+        def wz(x): return -.15-.22*max(0.,abs(x)-.04)
+        wing=[(side*.04,.25),(side*.24,.43),(side*.52,.47),(side*.47,.3),(side*.38,.18),(side*.22,.12),(side*.04,.13)]
+        rim3=[(x,y,wz(x)) for x,y in wing]
+        cx=sum(x for x,y in wing)/len(wing); cy=sum(y for x,y in wing)/len(wing)
+        n=len(rim3)
+        for off,flip,col in [(.004,False,'ff7a3c'),(-.004,True,'e85a2c')]:
+            pts=[(x,y,z+off) for x,y,z in rim3]+[(cx,cy,wz(cx)+off)]
+            faces=[(n,i,(i+1)%n) for i in range(n)]
+            if (side>0)!=flip: faces=[(a,c,b) for a,b,c in faces]
+            mesh('wing',spine,pts,faces,col)
+        oval(spine,(side*.05,.2,-.15),(.045,.07,.03),'c8361f',.8)
+        line(spine,[(side*.04,.25,wz(.04)),(side*.24,.43,wz(.24)),(side*.52,.47,wz(.52))],.014,'c8361f')
+        for q in [(.47,.3),(.38,.18),(.22,.12)]:
+            line(spine,[(side*.24,.43,wz(.24)),(side*q[0],q[1],wz(q[0]))],.007,'c8361f')
         line(spine,[(side*.07,.25,.135),(side*.09,.06,.14)],.007,'ff8a1e')
         oval(spine,(side*.11,.16,.12),(.05,.1,.04),'1b1a20',.8)
         oval(spine,(side*.12,.11,.135),(.025,.008,.006),'ff8a1el')
@@ -1145,8 +1166,19 @@ if animal:
             oval(head,(0,.06,.33),(.028,.02,.014),'161212')
             line(head,[(-.035,.02,.322),(-.015,.004,.326),(0,.01,.327),(.015,.004,.326),(.035,.02,.322)],.005,'3a1a14')
         elif A['snout']=='cat':
-            oval(head,(0,.02,.27),(.07,.05,.05),E,.8)
-            oval(head,(0,.04,.315),(.02,.014,.01),'8a4ac0')
+            if A.get('muzzle'):
+                # Light muzzle (two whisker pads and a chin) and a pink nose so the face reads on the black coat.
+                M=A['muzzle']
+                for side in sides: oval(head,(side*.045,.03,.272),(.062,.048,.045),M,.8)
+                oval(head,(0,-.015,.262),(.05,.035,.035),M,.8)
+                oval(head,(0,.065,.312),(.03,.02,.014),'ff8fbc')
+                line(head,[(0,.048,.315),(0,.02,.318)],.004,'2a2934')
+                for side in sides:
+                    for k in (-1,1):
+                        line(head,[(side*.07,.03+k*.012,.31),(side*.15,.035+k*.028,.29)],.003,'e8e6f2')
+            else:
+                oval(head,(0,.02,.27),(.07,.05,.05),E,.8)
+                oval(head,(0,.04,.315),(.02,.014,.01),'8a4ac0')
         eyes=A.get('eyes')
         for side in sides:
             if eyes=='x':
@@ -1183,6 +1215,14 @@ if animal:
                 if side>0:
                     oval(head,(0,.12,.27),(.19,.045,.03),'101016m',.8)
                     oval(head,(0,.12,.292),(.16,.026,.012),eyes[6:],.8)
+            elif eyes and A.get('muzzle'):
+                # Big bright cat eyes with a slit pupil and a white highlight.
+                oval(head,(side*.095,.135,.278),(.066,.05,.014),'0c0b10',.8,side*.22)
+                oval(head,(side*.095,.135,.288),(.058,.043,.012),eyes,.8,side*.22)
+                oval(head,(side*.095,.133,.298),(.011,.034,.005),'14121a')
+                oval(head,(side*.095-.02,.152,.302),(.014,.014,.005),'ffffffl')
+                oval(head,(side*.095+.018,.118,.301),(.006,.006,.003),'ffffffl')
+                oval(head,(side*.1,.198,.284),(.062,.013,.02),C,.8,side*.4)
             elif eyes:
                 # Glowing, determined eyes (outer corners up, brows pulled down to the nose).
                 oval(head,(side*.09,.12,.283),(.045,.028,.012),eyes,.8,side*.3)
