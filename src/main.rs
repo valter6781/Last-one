@@ -994,9 +994,13 @@ impl Match {
             if !fighter.alive || fighter.place>0 { continue; }
             let mut urgent=false;
             let (mut direction, push, mut jump) = if fighter.bot && self.race {course::steer(fighter,self.tick,&self.gates)}else if fighter.bot {
+                // Each bot gets a temper for the round: hunters go after players and shove a lot,
+                // cautious ones keep to safe tiles and rarely shove.
+                let temper=noise(fighter.id*7717+self.seed);
+                let hunter=temper>0.66; let cautious=temper<0.3;
+                let cost=|o:&Fighter|{ let d=(o.x-fighter.x).hypot(o.y-fighter.y); if hunter && !o.bot {d*0.45} else {d} };
                 let target = self.fighters.iter().filter(|other| other.alive && other.layer==fighter.layer && other.id != fighter.id)
-                    .min_by(|a, b| (a.x-fighter.x).hypot(a.y-fighter.y)
-                        .total_cmp(&(b.x-fighter.x).hypot(b.y-fighter.y)));
+                    .min_by(|a, b| cost(a).total_cmp(&cost(b)));
                 let (dx, dy) = target.map_or((0.0, 0.0), |other| (other.x-fighter.x, other.y-fighter.y));
                 let orbit = ((self.tick as f32 / 25.0) + fighter.id as f32 * 2.0).sin() * 30.0;
                 let pursuit = unit(dx - dy.signum() * orbit, dy + dx.signum() * orbit);
@@ -1012,7 +1016,8 @@ impl Match {
                     refuge.map_or(pursuit, |tile| unit(tile.x - fighter.x, tile.y - fighter.y))
                 };
                 // No shoving in the first 8 s of a round, so nobody is knocked off before they've started.
-                (direction, self.tick>=240 && dx.hypot(dy) < 65.0 && (self.tick as u64 + fighter.id * 11) % 17 == 0,
+                let every=if hunter {8} else if cautious {31} else {17};
+                (direction, self.tick>=240 && dx.hypot(dy) < 65.0 && (self.tick as u64 + fighter.id * 11) % every == 0,
                     !safe_ahead && refuge.is_some() && self.tick % 19 == (fighter.id as u32 % 19))
             } else {
                 (unit(fighter.input.x, fighter.input.y), fighter.input.push != fighter.last_push,

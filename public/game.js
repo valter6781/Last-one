@@ -452,6 +452,31 @@ function sounds(data,me,was,prev){
     myTile=i;
   }
 }
+// First launch: three short tips (once).
+(()=>{
+  try{ if(localStorage.getItem("last-one-tips")) return; }catch{ return; }
+  const tips=[
+    ["🕹️","Как играть","Левый палец — бег (джойстик где коснёшься). Справа: «Прыжок» (два раза — сальто), «Нырок» и «Толчок»."],
+    ["🔥","Выживание","Плитка под тобой загорается и падает. Не стой на месте, сталкивай соперников в лаву — последний на поле побеждает."],
+    ["🏁","Забег и Турнир","В забеге прыгай через лаву и барьеры. Сорвался — жми прыжок, пока тонешь! В турнире 3 раунда: пройди квалификацию и выиграй финал."],
+  ];
+  let i=0;
+  const wrap=document.createElement("div");wrap.className="tips";
+  const card=document.createElement("div");card.className="tips-card";wrap.append(card);
+  const show=()=>{
+    const [icon,title,text]=tips[i];
+    card.innerHTML="";
+    const big=document.createElement("div");big.className="big";big.textContent=icon;
+    const h=document.createElement("h2");h.textContent=title;
+    const p=document.createElement("p");p.textContent=text;
+    const dots=document.createElement("div");dots.className="tips-dots";dots.textContent=tips.map((_,k)=>k===i?"●":"○").join("");
+    const b=document.createElement("button");b.type="button";b.textContent=i<tips.length-1?"Дальше":"Играть!";
+    b.onclick=()=>{ if(++i<tips.length) show(); else { wrap.remove(); try{localStorage.setItem("last-one-tips","1");}catch{} } };
+    card.append(big,h,p,dots,b);
+  };
+  show();
+  setTimeout(()=>document.body.append(wrap),400);
+})();
 // Kill feed ("Mochi столкнул Rin") and the final-three moment in survival.
 const feedBox=document.createElement("div");feedBox.id="feed";document.body.append(feedBox);
 let feedKey="",finalShown=false;

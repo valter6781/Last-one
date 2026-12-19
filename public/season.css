@@ -357,3 +357,22 @@ html.tg-bar dialog[open]{max-height:calc(100dvh - var(--tg-top) - 20px)}
 #feed div.mine{border-color:#ffd23a;color:#ffe691}
 #feed div.me{border-color:#ff5a5a;color:#ffb0b0}
 @keyframes feed-in{from{transform:translateX(-20px);opacity:0}}
+/* Daily gift */
+.gift-card{position:fixed;z-index:45;left:50%;top:50%;transform:translate(-50%,-50%);width:min(360px,86vw);padding:14px 16px;border-radius:20px;text-align:center;color:#fff;background:radial-gradient(ellipse at top,#6a3fd0,#1b1147 78%);border:1.5px solid #ffd23a;box-shadow:0 18px 60px #07031acc}
+.gift-card h2{margin:0 0 4px;font:900 22px system-ui;color:#ffe691}
+.gift-card p{margin:0 0 10px;font-weight:700;font-size:13px;color:#d9ccff}
+.gift-days{display:flex;gap:5px;justify-content:center;margin-bottom:12px}
+.gift-days span{width:32px;height:32px;display:grid;place-items:center;border-radius:9px;background:#2a1d66;font-weight:900;border:1px solid #7a63cf}
+.gift-days span.done{background:#3c8a5a;border-color:#7fe0a0}
+.gift-days span.now{background:linear-gradient(#ffe97f,#ffa21a);color:#39194b;border-color:#fff1a3;transform:scale(1.12)}
+.gift-card .reward{min-width:160px!important;height:40px!important;font-size:15px!important}
+body.in-match .gift-card{display:none}
+.gift-card .reward{background:linear-gradient(#ffe97f,#ffa21a);color:#39194b;border:1px solid #fff1a3;border-radius:12px;font-weight:900;box-shadow:0 3px #9a4209}
+/* First-run tips */
+.tips{position:fixed;inset:0;z-index:46;display:grid;place-items:center;background:#0b062eaa;backdrop-filter:blur(3px)}
+.tips-card{width:min(420px,88vw);padding:16px 18px;border-radius:20px;background:radial-gradient(ellipse at top,#5634af,#151039 78%);border:1.5px solid #beaaff;color:#fff;text-align:center}
+.tips-card .big{font-size:40px;line-height:1.1}
+.tips-card h2{margin:6px 0;font:900 20px system-ui;color:#ffe691}
+.tips-card p{margin:0 0 12px;font-weight:700;color:#e5dcff;font-size:14px}
+.tips-card button{font-weight:900;border-radius:12px;padding:9px 26px;background:linear-gradient(#ffe97f,#ffa21a);color:#39194b;border:1px solid #fff1a3}
+.tips-dots{margin-bottom:10px;letter-spacing:4px;color:#8f7fd8}

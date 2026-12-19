@@ -123,6 +123,20 @@
       for(const r of me.history)content.append(box("record",r.place+" / "+r.size+"    ·    "+r.seconds+" с    ·    +"+r.points+" очк.    ·    +"+r.xp+" XP"));
     }
   }
+  // Daily gift: a popup in the menu once a day; the streak grows for a week.
+  let giftBox=null;
+  function showGift(){
+    const g=data&&data.gift;
+    if(!g||!g.ready||document.body.classList.contains("in-match")){ if(giftBox&&g&&!g.ready)giftBox.remove(),giftBox=null; return; }
+    if(giftBox) return;
+    giftBox=node("div","gift-card");
+    const days=node("div","gift-days");
+    for(let d=1;d<=7;d++){ const c=node("span",d<g.day?"done":d===g.day?"now":"",d===7?"🎁":String(d)); days.append(c); }
+    const take=node("button","reward","Забрать 🪙 "+g.coins);
+    take.onclick=()=>{take.disabled=true;window.lastOneSound?.play("win");refresh({kind:"gift",index:0}).then(()=>{giftBox?.remove();giftBox=null;});};
+    giftBox.append(node("h2","","🎁 Подарок дня"),node("p","","День "+g.day+" подряд · заходи каждый день, подарок растёт"),days,take);
+    document.body.append(giftBox);
+  }
   async function refresh(claim){
     const id=++version;
     try{
@@ -132,7 +146,7 @@
       if(response.status===409&&claim)return refresh();
       if(!response.ok)throw Error();
       const next=await response.json();
-      if(id===version){data=next;render();}
+      if(id===version){data=next;render();showGift();}
     }catch{
       if(id===version&&dialog.open)content.replaceChildren(box("summary","Связь потеряна. Открой раздел ещё раз."));
     }

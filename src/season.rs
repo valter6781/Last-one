@@ -34,7 +34,12 @@ struct Player{
     levels:u32,
     // Best finish time on each race track, in ticks (0 = never finished).
     best:[u32;5],
+    // Daily gift: last day it was taken and how many days in a row.
+    gift_day:u64,
+    streak:u32,
 }
+/// Coins for the daily gift on day N of a streak (grows for a week).
+pub fn gift(streak:u32)->u32{ 50+25*streak.min(7).saturating_sub(1) }
 impl Player{
     fn reset_day(&mut self,today:u64){
         if self.date!=today{self.date=today;self.actions=[0;5];self.daily=[false;5];}
@@ -58,6 +63,13 @@ impl Player{
 
             "task" if i<GOALS.len() && self.actions[i]>=GOALS[i] && !self.daily[i]=>{
                 self.daily[i]=true;self.xp+=XP[i];
+            }
+            // Daily gift: once a day; the streak grows if yesterday's was taken too.
+            "gift" if self.gift_day!=day()=>{
+                let today=day();
+                self.streak=if self.gift_day+1==today {self.streak+1} else {1};
+                self.gift_day=today;
+                self.coins+=gift(self.streak);
             }
             // Collect every level reached so far.
             "level" if self.levels<level_of(self.xp)=>{
@@ -174,7 +186,9 @@ impl Season{
         let floor=LEVEL_STEP*level*(level+1)/2;
         let next=LEVEL_STEP*(level+1)*(level+2)/2;
         let pending:u32=(me.levels+1..=level).map(level_reward).sum();
-        Json(json!({"me":me,"rank":rank,"top":top,"records":records,"goals":GOALS,"xp":XP,"rewards":REWARDS,"prices":PRICES,
+        let gift_ready=me.gift_day!=day();
+        let next_streak=if me.gift_day+1==day() {me.streak+1} else {1};
+        Json(json!({"me":me,"rank":rank,"top":top,"records":records,"gift":{"ready":gift_ready,"day":if gift_ready{next_streak}else{me.streak},"coins":gift(if gift_ready{next_streak}else{me.streak})},"goals":GOALS,"xp":XP,"rewards":REWARDS,"prices":PRICES,
             "level":{"now":level,"from":floor,"next":next,"pending":pending,"max":MAX_LEVEL}}))
     }
 }
@@ -190,6 +204,8 @@ pub async fn claim(State(lobby):State<Shared>,headers:HeaderMap,Json(req):Json<C
     let key=guest(&headers)?;
     let mut lock=lobby.lock().unwrap();
     let board=&mut lock.season;
+    // The daily gift also works on day one, before your first round.
+    if req.kind=="gift" && !board.players.contains_key(key) { board.players.insert(key.to_string(),Player::default()); }
     let p=board.players.get_mut(key).ok_or(StatusCode::CONFLICT)?;
     p.reset_day(day());
     if !p.claim(&req.kind,req.index){return Err(StatusCode::CONFLICT);}
