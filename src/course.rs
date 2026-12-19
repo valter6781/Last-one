@@ -383,6 +383,8 @@ fn restore(f:&mut Fighter) {
 fn collide(f:&mut Fighter,gates:&[Gate]){
     const R:f32=16.;
     for w in &layout().walls{
+        // Hurdles are low: jump over them.
+        if w.h<=HURDLE_H && f.lift>w.h { continue; }
         let (hx,hy)=(w.w/2.+R,w.d/2.+R);
         let (dx,dy)=(f.x-w.x,f.y-w.y);
         if dx.abs()<hx && dy.abs()<hy{
@@ -448,17 +450,34 @@ pub fn steer(f:&Fighter, tick:u32, gates:&[Gate])->([f32;2],bool,bool){
         let gap=on_blink(f.x,f.y-55.,tick).is_none();
         if on_blink(f.x,f.y-55.,tick+22)==Some(false) { wait=true; }
         // Across a real gap, only jump onto a tile that will still be up when you land.
-        if gap && (on_blink(land[0],f.y-95.,tick+30)==Some(false) || on_blink(land[0],f.y-95.,tick+55)==Some(false)) { wait=true; }
+        if gap && [12,22,32,55].iter().any(|&dt|on_blink(land[0],f.y-95.,tick+dt)==Some(false)) { wait=true; }
     }
     let ground=|x:f32,y:f32| ground_at(x,y,tick,gates);
+    // Jump a rolling ball that is about to cross your way.
+    for g in gates.iter().filter(|g|g.kind=="ball"){
+        let d=f.y-g.z;
+        if d>14. && d<55. && (f.x-g.ball(tick+8)).abs()<g.height+34. && f.air==0 { jump=true; }
+    }
+    // Hop over hurdles across the lane.
+    for w in layout().walls.iter().filter(|w|w.h<=HURDLE_H){
+        let d=f.y-w.y;
+        if d>16. && d<42. && (f.x-w.x).abs()<w.w/2.+10. && f.air==0 { jump=true; }
+    }
     // Jump across gaps: the floor ends just ahead and there is somewhere to land.
     let land=path_at(f.y-105.);
+    // Once in the air, keep going: waiting mid-jump would drop you short.
+    if f.air>0 { wait=false; }
     let mut direction=unit((target-f.x)*0.03,if wait{0.}else{-1.});
     // Look where you are actually heading (also sideways): if the floor ends there, line up and jump.
     let ahead=[f.x+direction[0]*30.,f.y+direction[1]*30.];
     if f.air==0 && ground(f.x,f.y) && !ground(ahead[0],ahead[1]) {
         let landing=ground(f.x+direction[0]*105.,f.y+direction[1]*105.) || ground(land[0],f.y-105.);
-        if landing { jump=true; wait=false; }
+        let blink_down=on_blink(land[0],f.y-105.,tick).is_none() && gates.iter().any(|g|g.kind=="blink" && (land[0]-g.x).abs()<=g.span+9. && (f.y-105.-g.z).abs()<=g.span+9.);
+        if landing && !wait { jump=true; }
+        else if blink_down || wait {
+            // The tile over there is down right now: stop at the edge and wait for it.
+            direction=[0.,0.]; jump=false;
+        }
         else {
             // Nothing to land on that way: head straight for the next stone instead.
             target=land[0];
@@ -646,6 +665,21 @@ mod tests {
         assert!(g.fighters[0].y<y-50.,"carried on forward instead of respawning: {} vs {}",g.fighters[0].y,y);
     }
     #[test]
+    fn long_tracks_need_jumps_and_take_a_minute(){
+        for t in 1..TRACKS{
+            use_track(t);
+            let l=layout();
+            // At running speed (5.45 a tick) the straight distance alone is ~45 s or more.
+            assert!(-l.finish/5.45/30.>40.,"track {t} is too short: {}",l.finish);
+            // Running straight ahead without ever jumping never gets past the second checkpoint.
+            let mut g=Match::race_on(4,t);g.starts_in=0;
+            let f=human(&mut g);f.x=0.;
+            for _ in 0..3000 { g.fighters[0].input.y=-1.; g.fighters[0].input.x=0.; g.step(); }
+            assert!(g.fighters[0].checkpoint<=1 && g.fighters[0].place==0,"track {t}: no-jump runner reached checkpoint {}",g.fighters[0].checkpoint);
+        }
+        use_track(0);
+    }
+    #[test]
     fn bots_finish_every_track(){
         let mut bad=vec![];
         for t in 1..TRACKS{
@@ -692,115 +726,280 @@ impl B{
     fn sides(&mut self,y_mid:f32,len:f32,half:f32){ for s in [-1.,1.]{ self.wall(s*(half+6.),y_mid,12.,len); } }
 }
 
-/// Track 2: conveyors. Belts push you back (or sideways), the middle one gives a boost under spinners.
+
+// ---- Long tracks (2..5). Every section needs a jump or timing: full-width lava gaps between
+// sections, low hurdles across the lane, sweeping beams, belts, blinking tiles, sliding walls.
+const GAP:f32=62.;
+impl B{
+    /// A low striped bar across the lane: you can't walk through it, jump it.
+    fn hurdle(&mut self,x:f32,y:f32,half:f32){ self.l.walls.push(Block{x,y,w:half*2.,d:10.,h:HURDLE_H}); }
+    /// Diagonal beam (a parallelogram) from (x1,y1) down to (x2,y2).
+    fn beam(&mut self,x1:f32,y1:f32,x2:f32,y2:f32,w:f32){
+        let a=w/2.;
+        self.poly(vec![[x1-a,y1],[x1+a,y1],[x2+a,y2],[x2-a,y2]],BLUE,0.);
+    }
+    fn hall(&mut self,y:f32,len:f32,half:f32){ self.rect(0.,y-len/2.,half*2.,len,BLUE); self.sides(y-len/2.,len,half); }
+    fn cp(&mut self,y:f32){ self.l.checkpoints.push(y); }
+}
+pub const HURDLE_H:f32=20.;
+
+/// Stepping stones zig-zagging over the lava; returns the bottom edge.
+fn stones_run(b:&mut B,y:f32,n:usize,w:f32,d:f32,gap:f32,swing:f32,side_belt:f32)->f32{
+    let mut top=y;
+    for k in 0..n{
+        let x=if k%2==0{-swing}else{swing};
+        let cy=top-d/2.;
+        b.stone(x,cy,w,d,k%2==1);
+        if side_belt!=0. && k%2==1 { b.belt(x,cy,w/2.-6.,d/2.-4.,if x>0.{side_belt}else{-side_belt},0.); }
+        b.path(x,cy+d/2.-10.,10.);b.path(x,cy-d/2.+10.,10.);
+        top=cy-d/2.-gap;
+    }
+    top+gap
+}
+/// Blinking stones that come up one after another; returns the bottom edge.
+fn blink_run(b:&mut B,y:f32,n:usize,period:f32,lag:f32,gap:f32,swing:f32)->f32{
+    let mut top=y;
+    for k in 0..n{
+        let x=if k%2==0{-swing}else{swing};
+        let cz=top-50.;
+        b.blink(x,cz,50.,period,((period as i32-(lag as i32)*(k as i32)).rem_euclid(period as i32)) as f32);
+        b.path(x,cz,10.);
+        top=cz-50.-gap;
+    }
+    top+gap
+}
+/// A field of blinking tiles (one floor with holes opening in it); returns the bottom edge.
+fn blink_field(b:&mut B,y:f32,rows:usize,cols:i32,period:f32)->f32{
+    for row in 0..rows { for col in 0..cols {
+        let x=(col as f32-(cols-1) as f32/2.)*105.;
+        b.blink(x,y-52.-row as f32*105.,50.,period,((row as i32*37+col*53)%period as i32) as f32);
+    }}
+    b.path(0.,y-40.,40.);b.path(0.,y-rows as f32*105.+40.,40.);
+    y-rows as f32*105.
+}
+
+/// Track 2: the factory. Belts everywhere, hurdles on the belts, sliding walls, belt stones.
 fn belts()->Layout{
     let mut b=B::new();
     b.start_pad();
-    // Three belts: back, forward, back. The fast middle lane has two spinners across it.
-    b.rect(0.,-490.,540.,620.,BLUE); b.sides(-490.,620.,270.);
-    b.belt(-180.,-490.,80.,300.,0.,1.8); b.belt(0.,-490.,80.,300.,0.,-1.8); b.belt(180.,-490.,80.,300.,0.,1.8);
-    b.spinner(0.,-420.,0.05,95.,false); b.spinner(0.,-640.,-0.055,95.,false);
-    b.path(0.,-200.,60.);b.path(0.,-790.,60.);
-    b.l.checkpoints.push(-230.);
-    // Stones over the lava; two of them have belts pulling you sideways off the edge.
-    b.stone(-50.,-865.,150.,95.,false); b.stone(50.,-995.,150.,95.,true); b.stone(-50.,-1125.,150.,95.,true); b.stone(0.,-1255.,170.,100.,false);
-    b.belt(50.,-995.,55.,44.,1.0,0.); b.belt(-50.,-1125.,55.,44.,-1.0,0.);
-    b.path(-50.,-865.,15.);b.path(50.,-995.,12.);b.path(-50.,-1125.,12.);b.path(0.,-1255.,30.);
-    b.l.checkpoints.push(-1255.);
-    // Corridor of sliding walls over a slow backward belt.
-    b.rect(0.,-1655.,360.,690.,BLUE); b.sides(-1655.,690.,180.);
-    b.belt(0.,-1655.,175.,335.,0.,1.1);
-    for (k,z) in [-1430.,-1570.,-1710.,-1850.].into_iter().enumerate(){ b.slider(0.,z,75.,60.,0.04+k as f32*0.006,k as f32*1.7); }
-    b.path(0.,-1320.,60.);b.path(0.,-1990.,60.);
-    b.l.checkpoints.push(-1330.);
-    b.finale(-2030.);
-    b.belt(0.,-2140.,190.,80.,0.,1.8);
+    // 1. Belt hall: back / forward / back lanes, hurdles across all of them, spinners in the fast lane.
+    let mut y=-180.; let len=900.;
+    b.hall(y,len,270.);
+    b.belt(-180.,y-len/2.,80.,len/2.-10.,0.,1.9); b.belt(0.,y-len/2.,80.,len/2.-10.,0.,-1.6); b.belt(180.,y-len/2.,80.,len/2.-10.,0.,1.9);
+    for k in 0..4 { b.hurdle(0.,y-170.-k as f32*190.,264.); }
+    b.spinner(0.,y-265.,0.05,95.,false); b.spinner(0.,y-645.,-0.055,95.,false);
+    b.path(0.,y-15.,40.);b.path(0.,y-len+15.,40.);
+    b.cp(y-25.);
+    y-=len+GAP;
+    // 2. Stones with side belts.
+    b.cp(y-40.);
+    y=stones_run(&mut b,y,7,150.,95.,52.,55.,1.1)-GAP;
+    // 3. Corridor of sliding walls over a backward belt, with two hurdles.
+    let len=1000.;
+    b.hall(y,len,190.); b.belt(0.,y-len/2.,184.,len/2.-10.,0.,1.3);
+    for k in 0..5 { b.slider(0.,y-120.-k as f32*175.,72.,60.,0.04+k as f32*0.005,k as f32*1.6); }
+    for z in [y-330.,y-680.] { b.hurdle(0.,z,184.); }
+    b.path(0.,y-15.,50.);b.path(0.,y-len+15.,50.);
+    b.cp(y-25.);
+    y-=len+GAP;
+    // 4. Open platform with a big sweeper; edge belts pull you towards the lava.
+    let len=620.;
+    b.rect(0.,y-len/2.,560.,len,BLUE);
+    b.spinner(0.,y-len/2.,0.032,270.,false);
+    for s in [-1.,1.]{ b.belt(s*240.,y-len/2.,38.,len/2.-20.,s*1.2,0.); }
+    b.path(0.,y-15.,60.);b.path(0.,y-len+15.,60.);
+    b.cp(y-25.);
+    y-=len+GAP;
+    // 5. Narrow belt bridge with rolling balls.
+    let len=900.;
+    b.rect(0.,y-len/2.,190.,len,BLUE); b.belt(0.,y-len/2.,92.,len/2.-10.,0.,2.0);
+    for k in 0..4 { b.gate("ball",0.,y-150.-k as f32*200.,0.05+k as f32*0.006,95.,20.,k as f32*1.3,0.); }
+    b.path(0.,y-15.,25.);b.path(0.,y-len+15.,25.);
+    b.cp(y-25.);
+    y-=len+GAP;
+    // 6. Belt stones: every stone drags you back towards the gap behind it.
+    for k in 0..6 {
+        let x=if k%2==0{-50.}else{50.}; let cy=y-50.;
+        b.stone(x,cy,150.,100.,true); b.belt(x,cy,68.,44.,0.,1.6);
+        b.path(x,cy+40.,10.);b.path(x,cy-40.,10.);
+        y=cy-50.-50.;
+    }
+    y+=50.; y-=GAP;
+    // 7. Final hall: hammers over a fast forward belt, hurdles.
+    let len=900.;
+    b.cp(y-25.);
+    b.rect(0.,y-len/2.,320.,len,BLUE); b.belt(0.,y-len/2.,150.,len/2.-10.,0.,-1.4);
+    for (k,z) in [y-200.,y-430.,y-660.].into_iter().enumerate(){ b.gate("hammer",0.,z,0.048+k as f32*0.006,HAMMER_ARM,1.05,k as f32*2.,0.); }
+    for z in [y-320.,y-550.,y-790.] { b.hurdle(0.,z,150.); }
+    b.path(0.,y-15.,50.);b.path(0.,y-len+15.,50.);
+    y-=len+40.;
+    b.finale(y);
     b.l
 }
 
-/// Track 3: blinking tiles. Floors that vanish for a moment, hammers, then a blinking staircase.
+/// Track 3: blinking tiles. Fields with holes, blinking staircases, a zig-zag beam, sweepers.
 fn blinks()->Layout{
     let mut b=B::new();
     b.start_pad();
-    b.rect(0.,-330.,400.,300.,BLUE);
-    b.spinner(0.,-330.,0.035,190.,false);
-    b.path(0.,-200.,80.);b.path(0.,-470.,80.);
-    // A field of blinking tiles: one floor, holes keep opening in it.
-    for row in 0..6 { for col in -1..=1 {
-        let (x,z)=(col as f32*105.,-540.-row as f32*105.);
-        b.blink(x,z,45.,150.,((row*37+(col+1)*53)%150) as f32);
-    }}
-    b.path(0.,-540.,40.);b.path(0.,-1065.,40.);
-    b.l.checkpoints.push(-300.);
-    // Hammer platform.
-    b.rect(0.,-1365.,360.,520.,BLUE);
-    for (k,z) in [-1240.,-1380.,-1520.].into_iter().enumerate(){ b.gate("hammer",0.,z,0.047+k as f32*0.006,HAMMER_ARM,1.05,k as f32*2.1,0.); }
-    b.path(0.,-1120.,60.);b.path(0.,-1610.,60.);
-    b.l.checkpoints.push(-1130.);
-    // Blinking stepping stones over the lava (they cycle one after another).
-    for (k,(x,z)) in [(-60.,-1680.),(60.,-1810.),(-60.,-1940.),(60.,-2070.)].into_iter().enumerate(){
-        b.blink(x,z,50.,170.,((170-42*k as i32).rem_euclid(170)) as f32);
-        b.path(x,z,12.);
-    }
-    b.l.checkpoints.push(-1600.);
-    b.finale(-2150.);
+    // 1. Warm-up with hurdles.
+    let mut y=-180.; let len=440.;
+    b.hall(y,len,200.);
+    for z in [y-150.,y-300.] { b.hurdle(0.,z,194.); }
+    b.path(0.,y-15.,60.);b.path(0.,y-len+15.,60.);
+    y-=len+50.;
+    // 2. Blinking field.
+    b.cp(-200.);
+    y=blink_field(&mut b,y,8,3,150.)-GAP;
+    // 3. Hammer platform.
+    let len=560.;
+    b.rect(0.,y-len/2.,360.,len,BLUE);
+    for (k,z) in [y-150.,y-300.,y-450.].into_iter().enumerate(){ b.gate("hammer",0.,z,0.047+k as f32*0.006,HAMMER_ARM,1.05,k as f32*2.1,0.); }
+    b.path(0.,y-15.,60.);b.path(0.,y-len+15.,60.);
+    b.cp(y-25.);
+    y-=len+GAP;
+    // 4. Blinking staircase over the lava.
+    y=blink_run(&mut b,y,7,170.,42.,55.,60.)-GAP;
+    // 5. Sweeper platform with a cross.
+    let len=620.;
+    b.rect(0.,y-len/2.,520.,len,BLUE);
+    b.spinner(0.,y-len/2.,0.03,250.,true);
+    b.path(0.,y-15.,60.);b.path(0.,y-len+15.,60.);
+    b.cp(y-25.);
+    y-=len+GAP;
+    // 6. Wider blinking field with sliding walls over it.
+    let top=y;
+    y=blink_field(&mut b,y,6,4,140.);
+    b.slider(0.,top-160.,60.,60.,0.045,0.); b.slider(0.,top-420.,60.,60.,-0.05,1.);
+    y-=GAP;
+    // 7. Zig-zag beam (narrow, no rails).
+    b.cp(y-25.);
+    b.rect(0.,y-40.,160.,80.,BLUE);
+    let pts=[(0.,y-80.),(-160.,y-300.),(160.,y-560.),(-160.,y-820.),(0.,y-1000.)];
+    for w in pts.windows(2){ b.beam(w[0].0,w[0].1,w[1].0,w[1].1,72.); b.path(w[0].0,w[0].1,8.); }
+    b.path(0.,y-1000.,8.);
+    y-=1000.;
+    b.rect(0.,y-40.,160.,80.,BLUE); b.path(0.,y-70.,30.);
+    y-=80.+GAP;
+    // 8. Fast blinking staircase.
+    y=blink_run(&mut b,y,6,140.,36.,55.,60.)-40.;
+    b.finale(y);
     b.l
 }
 
-/// Track 4: pushers. Sliding walls, a narrow bridge with rolling balls, a puncher hall.
+/// Track 4: pushers. Sliding walls, ball bridge, stones, puncher hall, hurdles, bumpers, hammers.
 fn pushers()->Layout{
     let mut b=B::new();
     b.start_pad();
-    b.rect(0.,-600.,420.,840.,BLUE); b.sides(-600.,840.,210.);
-    for (k,z) in [-300.,-430.,-560.,-690.,-820.,-950.].into_iter().enumerate(){
-        let s=if k%2==0{1.}else{-1.};
-        b.slider(0.,z,70.,60.,s*(0.045+k as f32*0.004),k as f32*1.3);
+    let mut y=-180.; let len=1150.;
+    b.hall(y,len,210.);
+    for k in 0..8 { let s=if k%2==0{1.}else{-1.}; b.slider(0.,y-120.-k as f32*130.,70.,60.,s*(0.045+k as f32*0.003),k as f32*1.3); }
+    for z in [y-380.,y-770.] { b.hurdle(0.,z,204.); }
+    b.path(0.,y-15.,60.);b.path(0.,y-len+15.,60.);
+    y-=len+GAP;
+    // Ball bridge.
+    let len=900.;
+    b.cp(y-25.);
+    b.rect(0.,y-len/2.,130.,len,BLUE);
+    for k in 0..5 { b.gate("ball",0.,y-120.-k as f32*165.,0.05+k as f32*0.007,120.,20.,k as f32*1.4,0.); }
+    b.path(0.,y-15.,20.);b.path(0.,y-len+15.,20.);
+    y-=len+GAP;
+    // Stones.
+    b.cp(y-40.);
+    y=stones_run(&mut b,y,6,140.,95.,55.,60.,0.)-GAP;
+    // Puncher hall.
+    let len=820.;
+    b.cp(y-25.);
+    b.hall(y,len,300.);
+    for (k,z) in [y-130.,y-290.,y-450.,y-610.].into_iter().enumerate(){
+        for s in [-1.,1.]{ b.gate("pin",s*280.,z+if s>0.{25.}else{-25.},80.,170.,1.,if s>0.{std::f32::consts::PI}else{0.},(k as f32*19.+if s>0.{40.}else{0.})%80.); }
     }
-    b.path(0.,-200.,70.);b.path(0.,-1000.,70.);
-    // Narrow bridge, balls roll across it: jump them.
-    b.rect(0.,-1300.,130.,560.,BLUE);
-    for (k,z) in [-1130.,-1290.,-1450.].into_iter().enumerate(){ b.gate("ball",0.,z,0.05+k as f32*0.008,120.,20.,k as f32*1.4,0.); }
-    b.path(0.,-1030.,25.);b.path(0.,-1570.,25.);
-    b.l.checkpoints.push(-1040.);
-    // Puncher hall with two more sliding walls.
-    b.rect(0.,-1900.,600.,640.,BLUE); b.sides(-1900.,640.,300.);
-    for (k,y) in [-1680.,-1820.,-1960.,-2100.].into_iter().enumerate(){
-        for s in [-1.,1.]{ b.gate("pin",s*280.,y+if s>0.{25.}else{-25.},80.,170.,1.,if s>0.{std::f32::consts::PI}else{0.},(k as f32*19.+if s>0.{40.}else{0.})%80.); }
-    }
-    b.slider(0.,-1750.,60.,60.,0.05,0.); b.slider(0.,-2030.,60.,60.,-0.055,1.);
-    b.path(0.,-1600.,60.);b.path(0.,-2200.,60.);
-    b.l.checkpoints.push(-1600.);
-    b.finale(-2250.);
+    b.slider(0.,y-210.,60.,60.,0.05,0.); b.slider(0.,y-530.,60.,60.,-0.055,1.);
+    b.path(0.,y-15.,60.);b.path(0.,y-len+15.,60.);
+    y-=len+GAP;
+    // Hurdle run between sliding walls.
+    let len=900.;
+    b.cp(y-25.);
+    b.hall(y,len,230.);
+    for k in 0..4 { b.hurdle(0.,y-140.-k as f32*200.,224.); }
+    for k in 0..3 { b.slider(0.,y-240.-k as f32*200.,70.,60.,0.05+k as f32*0.006,k as f32*2.); }
+    b.path(0.,y-15.,60.);b.path(0.,y-len+15.,60.);
+    y-=len+GAP;
+    // Bumper lane.
+    let len=620.;
+    b.cp(y-25.);
+    b.hall(y,len,260.);
+    b.gate("bumper",0.,y-180.,0.032,70.,BUMPER_R,0.,0.); b.gate("bumper",0.,y-420.,0.038,70.,BUMPER_R,2.,0.);
+    b.path(0.,y-15.,100.);b.path(0.,y-len+15.,100.);
+    y-=len+GAP;
+    // Hammer bridge.
+    let len=900.;
+    b.cp(y-25.);
+    b.rect(0.,y-len/2.,280.,len,BLUE);
+    for (k,z) in [y-180.,y-380.,y-580.,y-760.].into_iter().enumerate(){ b.gate("hammer",0.,z,0.046+k as f32*0.005,HAMMER_ARM,1.05,k as f32*1.9,0.); }
+    b.path(0.,y-15.,50.);b.path(0.,y-len+15.,50.);
+    y-=len+40.;
+    b.finale(y);
     b.l
 }
 
-/// Track 5: chaos. Everything at once and faster.
+/// Track 5: chaos. Everything, faster and harder.
 fn chaos()->Layout{
     let mut b=B::new();
     b.start_pad();
-    b.rect(0.,-450.,520.,540.,BLUE); b.sides(-450.,540.,260.);
-    b.spinner(0.,-450.,0.032,245.,true);
-    b.belt(-190.,-450.,60.,260.,0.,2.2); b.belt(190.,-450.,60.,260.,0.,2.2);
-    b.path(0.,-200.,60.);b.path(0.,-710.,60.);
-    // Blinking bridge in two columns.
-    for row in 0..5 { for (c,x) in [-55.,55.].into_iter().enumerate(){
-        b.blink(x,-780.-row as f32*130.,50.,120.,((row*41+c*60)%120) as f32);
+    let mut y=-180.; let len=640.;
+    b.hall(y,len,260.);
+    b.spinner(0.,y-len/2.,0.032,245.,true);
+    b.belt(-190.,y-len/2.,60.,len/2.-20.,0.,2.0); b.belt(190.,y-len/2.,60.,len/2.-20.,0.,2.0);
+    b.hurdle(0.,y-110.,254.); b.hurdle(0.,y-540.,254.);
+    b.path(0.,y-15.,50.);b.path(0.,y-len+15.,50.);
+    y-=len+GAP;
+    // Blinking bridge, two columns.
+    b.cp(-200.);
+    for row in 0..6 { for (c,x) in [-55.,55.].into_iter().enumerate(){
+        b.blink(x,y-50.-row as f32*150.,50.,130.,((row*41+c*60)%130) as f32);
     }}
-    b.path(-55.,-780.,10.);b.path(-55.,-1300.,10.);
-    b.l.checkpoints.push(-230.);
-    // Narrow hammer bridge on a backward belt.
-    b.rect(0.,-1655.,240.,590.,BLUE);
-    b.belt(0.,-1655.,118.,290.,0.,1.2);
-    for (k,z) in [-1480.,-1640.,-1800.].into_iter().enumerate(){ b.gate("hammer",0.,z,0.052+k as f32*0.006,HAMMER_ARM,1.05,k as f32*1.7,0.); }
-    b.path(0.,-1370.,40.);b.path(0.,-1940.,40.);
-    b.l.checkpoints.push(-1375.);
+    b.path(-55.,y-40.,10.);b.path(-55.,y-5.*150.-60.,10.);
+    y-=6.*150.-50.+GAP;
+    // Hammer bridge on a backward belt.
+    let len=900.;
+    b.cp(y-25.);
+    b.rect(0.,y-len/2.,240.,len,BLUE); b.belt(0.,y-len/2.,118.,len/2.-10.,0.,1.3);
+    for (k,z) in [y-180.,y-400.,y-620.].into_iter().enumerate(){ b.gate("hammer",0.,z,0.052+k as f32*0.006,HAMMER_ARM,1.05,k as f32*1.7,0.); }
+    b.hurdle(0.,y-290.,118.); b.hurdle(0.,y-510.,118.);
+    b.path(0.,y-15.,40.);b.path(0.,y-len+15.,40.);
+    y-=len+GAP;
+    // Stones with side belts.
+    b.cp(y-40.);
+    y=stones_run(&mut b,y,6,140.,95.,55.,60.,1.2)-GAP;
+    // Sliding walls and hurdles.
+    let len=900.;
+    b.cp(y-25.);
+    b.hall(y,len,200.);
+    for k in 0..5 { b.slider(0.,y-110.-k as f32*170.,70.,60.,0.05+k as f32*0.005,k as f32*1.4); }
+    for z in [y-280.,y-620.] { b.hurdle(0.,z,194.); }
+    b.path(0.,y-15.,50.);b.path(0.,y-len+15.,50.);
+    y-=len+GAP;
+    // Puncher hall with balls.
+    let len=820.;
+    b.cp(y-25.);
+    b.hall(y,len,300.);
+    for (k,z) in [y-140.,y-330.,y-520.].into_iter().enumerate(){
+        for s in [-1.,1.]{ b.gate("pin",s*280.,z+if s>0.{25.}else{-25.},80.,170.,1.,if s>0.{std::f32::consts::PI}else{0.},(k as f32*23.+if s>0.{40.}else{0.})%80.); }
+    }
+    for k in 0..3 { b.gate("ball",0.,y-230.-k as f32*190.,0.045,180.,20.,k as f32*2.,0.); }
+    b.path(0.,y-15.,60.);b.path(0.,y-len+15.,60.);
+    y-=len+GAP;
+    // Fast blinking staircase.
+    y=blink_run(&mut b,y,6,150.,38.,55.,60.)-GAP;
     // Bumpers and sliding walls.
-    b.rect(0.,-2225.,520.,520.,BLUE); b.sides(-2225.,520.,260.);
-    b.gate("bumper",0.,-2100.,0.034,70.,BUMPER_R,0.,0.);
-    b.slider(0.,-2250.,70.,60.,0.055,0.); b.slider(0.,-2380.,70.,60.,-0.06,1.2);
-    b.path(0.,-1975.,100.);b.path(0.,-2475.,100.);
-    b.l.checkpoints.push(-1980.);
-    b.finale(-2515.);
+    let len=700.;
+    b.cp(y-25.);
+    b.hall(y,len,260.);
+    b.gate("bumper",0.,y-170.,0.036,70.,BUMPER_R,0.,0.);
+    b.slider(0.,y-360.,70.,60.,0.058,0.); b.slider(0.,y-520.,70.,60.,-0.062,1.2);
+    b.path(0.,y-15.,100.);b.path(0.,y-len+15.,100.);
+    y-=len+40.;
+    b.finale(y);
     b.l
 }
 #[cfg(test)]
@@ -808,8 +1007,8 @@ mod debug_tracks {
     use super::*;
     #[test] #[ignore]
     fn trace(){
-        for t in [1usize,2] { eprintln!("TRACK {t}");
+        for t in [2usize] { eprintln!("TRACK {t}");
         let mut g=Match::race_on(8,t);
-        for k in 0..3000 { g.step(); if k%90==0 { let f=&g.fighters[g.fighters.len()-1]; eprintln!("{k} x{:.0} y{:.0} air{} hit{} cp{} el{:.0}",f.x,f.y,f.air,f.hit_flash,f.checkpoint,f.elevation); } } }
+        for k in 0..3000 { g.step(); if k%15==0 && k>900 && k<1500 { let f=&g.fighters[g.fighters.len()-1]; eprintln!("{k} x{:.0} y{:.0} air{} hit{} cp{} el{:.0}",f.x,f.y,f.air,f.hit_flash,f.checkpoint,f.elevation); } } }
     }
 }

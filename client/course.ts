@@ -123,7 +123,17 @@ export class Course {
     const m=this.mesh(geo,this.stone(p.color),this.root,0,paint?p.top+2.6:-depth,0);
     if(paint)m.castShadow=false;
   }
+  // Hurdle: a low candy-striped bar on two posts, right across the lane. Jump it.
+  private hurdle(w:Block){
+    const len=Math.max(w.w,w.d);
+    const g=new T.Group();g.position.set(w.x,0,w.y);if(w.d>w.w)g.rotation.y=Math.PI/2;this.root.add(g);
+    const tex=this.stripes.clone();tex.wrapS=T.RepeatWrapping;tex.repeat.set(Math.max(1,len/40),1);tex.needsUpdate=true;
+    const bar=this.mesh(new T.CylinderGeometry(7,7,len,14),new T.MeshStandardMaterial({map:tex,roughness:.4,emissive:0x3a0820}),g,0,w.h-3,0);bar.rotation.z=Math.PI/2;
+    for(const x of [-len/2,len/2]){ this.mesh(new T.CylinderGeometry(5,7,w.h,10),this.mat(RAIL),g,x,w.h/2,0); }
+    this.mesh(new T.BoxGeometry(len,3,12),this.mat(0xff3d7f,{emissive:0x55001f}),g,0,1.6,0);
+  }
   private rail(w:Block){
+    if(w.h<=20){ this.hurdle(w); return; }
     const along=w.w>w.d, len=Math.max(w.w,w.d), thin=Math.min(w.w,w.d);
     const group=new T.Group();group.userData.rail=true;group.position.set(w.x,0,w.y);if(!along)group.rotation.y=Math.PI/2;this.root.add(group);
     this.mesh(new T.BoxGeometry(len,16,thin+6),this.mat(0x2b1766),group,0,8,0);
