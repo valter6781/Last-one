@@ -83,6 +83,11 @@ if (tg) {
     try{rotated=embedded && !!window.frameElement && window.frameElement.style.transform!=="none";}catch{}
     const top=rotated?0:(tg.safeAreaInset?.top||0)+(tg.contentSafeAreaInset?.top||0);
     document.documentElement.style.setProperty("--tg-top",top+"px");
+    // Full screen in landscape: our top buttons sit in Telegram's own bar, between its
+    // Close (left) and ⋯ (right) buttons, instead of below it.
+    const bar=rotated?0:(tg.contentSafeAreaInset?.top||0);
+    document.documentElement.classList.toggle("tg-bar",bar>=30);
+    document.documentElement.style.setProperty("--tg-row",((tg.safeAreaInset?.top||0)+Math.max(3,(bar-36)/2))+"px");
   };
   window.lastOneInset=inset;
   inset();
@@ -97,9 +102,15 @@ if (tg) {
   }
 }
 mode.value=params.get("mode")==="race"?"race":"survive";
+const track=byId("track");
+try{const t=localStorage.getItem("last-one-track");if(t!==null&&track.querySelector(`option[value="${t}"]`))track.value=t;}catch{}
+track.addEventListener("change",()=>{try{localStorage.setItem("last-one-track",track.value);}catch{}});
+// Room code prefix for a race on the chosen track: "run-" is track 1, "run2-"… the others.
+function raceCode(){ const t=Number(track.value)||0; return t?"run"+(t+1)+"-":"run-"; }
 function selectMode(){
   const race=mode.value==="race";
   byId("map-title").textContent=race?"Полоса препятствий":"Три этажа";
+  track.hidden=!race;
   document.querySelector(".mode").classList.toggle("race",race);
 }
 mode.addEventListener("change",selectMode);
@@ -190,6 +201,8 @@ function predictionStep(x,y){
   // Fold server corrections in gradually instead of in visible steps.
   if(pred.cx||pred.cy){ const kx=pred.cx*.3, ky=pred.cy*.3; pred.x+=kx; pred.y+=ky; pred.cx-=kx; pred.cy-=ky; if(Math.abs(pred.cx)+Math.abs(pred.cy)<.05){pred.cx=pred.cy=0;} }
   pred.x+=pred.rx+pred.vx; pred.y+=pred.ry+pred.vy;
+  // Conveyor belts carry you (the server does the same).
+  if(latest?.race && pred.air===0) for(const g of gates) if(g.kind==="belt" && Math.abs(pred.x-(g.x||0))<=g.span && Math.abs(pred.y-g.z)<=g.height){ pred.x+=g.accel||0; pred.y+=g.speed; }
   // Rails on the course are solid: don't predict running through them.
   if(course) for(const w of course.walls){
     const hx=w.w/2+16, hy=w.d/2+16, dx=pred.x-w.x, dy=pred.y-w.y;
@@ -352,6 +365,10 @@ function ability(button) {
   }
   if (button === skill) skillCount++;
   if (button === push) pushCount++;
+  const sfx=window.lastOneSound;
+  if (button === push) sfx?.play("push");
+  if (button === dash && !(latest?.fighters?.find(f=>f.id===you)?.dash_cooldown>0)) sfx?.play("dive");
+  if (button === jump) sfx?.play(pred.active && pred.air>0 && !pred.flip ? "flip" : "jump");
   if (button === jump) {
     jumpCount++;
     // Show the hop (and the second hop) at once instead of waiting for the server.
@@ -397,6 +414,29 @@ function stepPrediction(now){
   return Math.max(0,Math.min(1,(now-predClock)/(1000/30)));
 }
 
+// Sound effects from what happened between two snapshots.
+let lastBeep=-1,myTile=-1;
+function sounds(data,me,was,prev){
+  const sfx=window.lastOneSound; if(!sfx) return;
+  sfx.scene(data.lobby?"menu":"match");
+  const s=data.starts_in>0?Math.ceil(data.starts_in/30):0;
+  if(s!==lastBeep){ if(s>0&&s<=3) sfx.play("beep"); else if(s===0&&lastBeep>0) sfx.play("go"); lastBeep=s; }
+  if(!me||!was) return;
+  if((was.air||0)>0 && !(me.air>0) && me.alive) sfx.play("land");
+  if(!(was.hit_flash>0) && me.hit_flash>0 && !(me.shield>0)) sfx.play("hit");
+  if(data.race && !(was.shield>0) && me.shield>=55) sfx.play("respawn");
+  if((me.layer||0)>(was.layer||0)) sfx.play("drop");
+  if(was.alive && !me.alive && !data.over) sfx.play("lava");
+  if(!was.place && me.place) sfx.play("finish");
+  if(prev && !prev.over && data.over) sfx.play(data.winner===you?"win":"lose");
+  // Your own tile starting to crack.
+  if(!data.race && me.alive && data.tiles){
+    const i=data.tiles.findIndex(t=>(t.layer||0)===(me.layer||0) && t.falls_at>data.tick && t.falls_at-data.tick<=36 &&
+      Math.abs(t.x-me.x)<36.4 && Math.abs(t.y-me.y)+Math.abs(t.x-me.x)/Math.sqrt(3)<=42);
+    if(i>=0 && i!==myTile) sfx.play("crack");
+    myTile=i;
+  }
+}
 function inviteUrl(){
   const url = new URL(location.href);
   url.search = new URLSearchParams({room, size: capacity.value,mode:mode.value});
@@ -428,7 +468,7 @@ async function shareInvite(button){
 byId("friends-share").addEventListener("click",e=>shareInvite(e.currentTarget));
 byId("friends-start").addEventListener("click",()=>{startCount++;sendInput();});
 byId("friends-leave").addEventListener("click",()=>{leaving=true;socket?.close();});
-document.querySelectorAll("#map-pick [data-map]").forEach(b=>b.addEventListener("click",()=>{mapChoice=Number(b.dataset.map);sendInput();}));
+document.querySelectorAll("#map-pick [data-map]").forEach(b=>b.addEventListener("click",()=>{mapChoice=Number(b.dataset.map);if(mapChoice>=2)mapChoice=Math.max(2,Math.min(6,mapChoice===2&&b.closest("#track-pick")===null?2+(Number(track.value)||0):mapChoice));sendInput();}));
 // "Друзья" in the menu opens a private room right away; the host presses Start when everyone is in.
 byId("invite").addEventListener("click", () => {
   if(socket && socket.readyState < WebSocket.CLOSING) return;
@@ -450,12 +490,12 @@ byId("lobby").addEventListener("submit", event => {
   leaving = false;
   byId("alive").textContent = "";
   status.textContent = "Подключение…";
-  mode.disabled=capacity.disabled = true;
+  mode.disabled=capacity.disabled=track.disabled = true;
   openSkins.disabled = true;
   byId("lobby").querySelector("button[type=submit]").disabled = true;
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const profileData=new URLSearchParams({...profile(),skin:String(skin),guest:localStorage.getItem("last-one-player")||""});
-  socket = new WebSocket(`${protocol}//${location.host}/ws/${capacity.value}/${mode.value==="race"&&!isFriends()?"run-"+room.slice(0,20):room}?${profileData}`);
+  socket = new WebSocket(`${protocol}//${location.host}/ws/${capacity.value}/${mode.value==="race"&&!isFriends()?raceCode()+room.slice(0,20):room}?${profileData}`);
   let serverError = "";
   socket.addEventListener("message", event => {
     const data = JSON.parse(event.data);
@@ -491,6 +531,7 @@ byId("lobby").addEventListener("submit", event => {
         if ((player.layer||0) > (before.layer||0)) toast("⬇ Этаж "+((player.layer||0)+1)+" · "+["Кристалл","Лёд","Магма"][player.layer||0]);
         else if (before.alive && !player.alive && !data.over) toast("🔥 Ты упал в лаву",true);
       }
+      sounds(data,player,before,previous);
       updateRoundHud(data,player);
       if(player?.alive && !data.starts_in && !data.lobby && data.tick>20) cameraTip();
       if (player) showFighter(player.skin ?? skin);
@@ -517,7 +558,7 @@ byId("lobby").addEventListener("submit", event => {
         : data.race && data.over ? "Забег окончен"
         : data.over
         ? (data.winner === you ? "Ты последний! Победа." : data.winner == null ? "Ничья." : "Матч завершён.")
-        : player?.alive ? "Уходи с треснувших плиток. Выталкивай соперников в лаву." : "Следующий раунд начнётся автоматически.";
+        : player?.alive ? "Уходи с треснувших плиток. Выталкивай соперников в лаву." : isFriends() ? "Ждём, пока хост начнёт следующий раунд." : "Следующий раунд начнётся автоматически.";
       if (status.textContent !== message) status.textContent = message;
       matchStatus.hidden = !waiting && !finished && !data.over && Boolean(player?.alive);
       if (!matchStatus.hidden && matchStatus.textContent !== message) matchStatus.textContent = message;
@@ -540,13 +581,13 @@ byId("lobby").addEventListener("submit", event => {
   });
   socket.addEventListener("close", () => {
     resetControls();
-    document.body.classList.remove("in-match","finished","friends-lobby");
+    document.body.classList.remove("in-match","finished","friends-lobby");window.lastOneSound?.scene("menu");
     matchStatus.hidden = true;
     // A match toast (like the camera tip) must not linger over the menu.
     byId("toast").hidden = true;
     status.textContent = leaving ? "" : serverError || "Связь потеряна. Нажми «Играть», чтобы вернуться.";
     latest = previous = you = undefined;
-    mode.disabled=capacity.disabled = false;
+    mode.disabled=capacity.disabled=track.disabled = false;
     window.dispatchEvent(new Event("lobby-return"));
     openSkins.disabled = false;
     byId("lobby").querySelector("button[type=submit]").disabled = false;
@@ -621,7 +662,8 @@ function updateFriends(data){
   byId("friends-share").hidden=gathering;
   byId("wr-title").textContent=gathering?"Поиск игроков":"Комната ожидания";
   document.querySelectorAll("#map-pick [data-map]").forEach(b=>{
-    b.setAttribute("aria-pressed",String((b.dataset.map==="2")===race));
+    const inTracks=Boolean(b.closest("#track-pick"));
+    b.setAttribute("aria-pressed",String(inTracks?race&&Number(b.dataset.map)===2+(data.track||0):(b.dataset.map==="2")===race));
     b.disabled=!host;
   });
   const start=byId("friends-start");
@@ -679,7 +721,7 @@ function showFighter(index) {
   context.clearRect(0,0,icon.width,icon.height);
   context.drawImage(portrait.canvas,0,0,icon.width,icon.height);
   byId("fighter-name").textContent = portrait.label;
-  document.querySelector(".studio-link").href="/visual-lab/?fighter="+portrait.id+"&v=islands-12";
+  // (the fighter studio link was removed from the menu)
   byId("fighter-card").hidden = false;
   const avatar=byId("avatar");
   const pen=avatar.getContext("2d");
@@ -770,11 +812,8 @@ function draw(now) {
         const L=me.layer||0, x=sx-dx*alpha+dx, y=sy-dy*alpha+dy;
         for(const tile of latest.tiles){
           if((tile.layer||0)!==L || tile.falls_at<=latest.tick+36) continue;
-          for(let k=0;k<7;k++){
-            const px=k?x+9*Math.cos(k*Math.PI/3):x, py=k?y+9*Math.sin(k*Math.PI/3):y;
-            const ax=Math.abs(px-tile.x), ay=Math.abs(py-tile.y);
-            if(ax<=36.37 && ay+ax/Math.sqrt(3)<=42){tile.falls_at=latest.tick+36;break;}
-          }
+          const ax=Math.abs(x-tile.x), ay=Math.abs(y-tile.y);
+          if(ax<=36.37 && ay+ax/Math.sqrt(3)<=42){tile.falls_at=latest.tick+36;break;}
         }
       }
       if(prev) prev={...prev,fighters:prev.fighters.map(f=>fix(f,sx-dx*alpha,sy-dy*alpha))};

@@ -18,7 +18,7 @@ export class ChampionHall {
   private drag?:number;
   private yaw=-.25;
   private shadow:T.Mesh;
-  constructor(private canvas:HTMLCanvasElement, private cast:LoadedModel[], private ready:(i:number)=>boolean=()=>true, private need:(i:number)=>unknown=()=>{}){
+  constructor(private canvas:HTMLCanvasElement, private cast:LoadedModel[], private ready:(i:number)=>boolean=()=>true, private need:(i:number)=>unknown=()=>{}, private failed:(i:number)=>boolean=()=>false){
     const sun=new T.DirectionalLight(0xffe3c2,2.38);
     sun.position.set(-5,7,4);
     const rim=new T.DirectionalLight(0x94dbff,5.1);
@@ -49,7 +49,9 @@ export class ChampionHall {
   draw(renderer:T.WebGLRenderer,index:number,time:number,dt:number,finish=false){
     // Never show another fighter under this one's name: wait (with a spinner) for the real model.
     const loaded=this.ready(index);
-    document.getElementById("hero-loading")?.classList.toggle("on",!loaded);
+    const spinner=document.getElementById("hero-loading");
+    spinner?.classList.toggle("on",!loaded);
+    spinner?.classList.toggle("failed",!loaded&&this.failed(index));
     if(!loaded) this.need(index);
     const asset=loaded?this.cast[index]:undefined;
     if(this.current!==index || this.celebrating!==finish || this.shown!==asset){

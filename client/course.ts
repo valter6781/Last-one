@@ -1,6 +1,6 @@
 import * as T from "three";
 import {mergeGeometries} from "three/examples/jsm/utils/BufferGeometryUtils.js";
-export type Gate={kind:"bar"|"slide"|"spin"|"hammer"|"punch"|"bumper"|"wall"|"pin"|"ball",x?:number,z:number,speed:number,span:number,height:number,phase?:number,accel?:number};
+export type Gate={kind:"bar"|"slide"|"spin"|"hammer"|"punch"|"bumper"|"wall"|"pin"|"ball"|"belt"|"blink",x?:number,z:number,speed:number,span:number,height:number,phase?:number,accel?:number};
 export type Piece={kind:"poly"|"disc",pts:[number,number][],x:number,y:number,r:number,color:string,top:number};
 export type Block={x:number,y:number,w:number,d:number,h:number};
 export type Layout={pieces:Piece[],walls:Block[],finish:number,arch:number};
@@ -14,6 +14,10 @@ export function pinOut(g:Gate,t:number){
   return u<.1?u/.1:u<.3?1:u<.55?1-(u-.3)/.25:0;
 }
 export function ballX(g:Gate,t:number){ return (g.x??0)+g.span*Math.sin(g.speed*t+(g.phase??0)); }
+// Blinking tile phase 0..1 (up while < BLINK_UP) and sliding wall position: same as the server.
+export const BLINK_UP=0.66;
+export function blinkPhase(g:Gate,t:number){ return (((t+(g.accel??0))%g.speed)+g.speed)%g.speed/g.speed; }
+export function slideX(g:Gate,t:number){ return (g.x??0)+145*Math.sin((g.phase??0)+g.speed*t+(g.accel??0)*t*t); }
 
 const PINK=0xff3d7f, LIGHT=0x9fdcf2, INK=0x2a2f45, YELLOW=0xffc928, RAIL=0xf5b93a;
 
@@ -248,6 +252,44 @@ export class Course {
       const back=this.mesh(new T.PlaneGeometry(78,118),front,g,bx,128,39.4);back.rotation.y=Math.PI;back.castShadow=false;
     }
   }
+  // Conveyor: a dark strip with glowing chevrons that scroll the way it pushes.
+  private belt(g:Gate){
+    const vx=g.accel??0, vy=g.speed;
+    const tex=canvasTexture(64,64,c=>{
+      c.fillStyle="#1d1442";c.fillRect(0,0,64,64);
+      c.strokeStyle="#ffd23a";c.lineWidth=9;c.lineCap="round";
+      c.beginPath();c.moveTo(12,40);c.lineTo(32,20);c.lineTo(52,40);c.stroke();
+    });
+    tex.wrapS=tex.wrapT=T.RepeatWrapping;
+    const w=g.span*2,l=g.height*2;
+    tex.repeat.set(Math.max(1,Math.round(w/60)),Math.max(1,Math.round(l/60)));
+    const mat=new T.MeshStandardMaterial({map:tex,roughness:.6,emissive:0x6a3a00,emissiveMap:tex,emissiveIntensity:.8});
+    const plane=new T.Mesh(new T.PlaneGeometry(w,l),mat);
+    plane.rotation.x=-Math.PI/2;
+    // Chevrons point where the belt carries you (+y in the world is towards the start).
+    plane.rotation.z=Math.atan2(vx,-vy)+Math.PI;
+    if(Math.abs(vx)>Math.abs(vy)){ plane.geometry=new T.PlaneGeometry(l,w); tex.repeat.set(tex.repeat.y,tex.repeat.x); }
+    plane.position.set(g.x??0,5.2,g.z);plane.receiveShadow=true;
+    this.root.add(plane);
+    this.movers.push({gate:g,obj:plane});
+  }
+  // Blinking tile: a stone hex-style slab that glows red, shakes and drops away, then comes back.
+  private blinkTile(g:Gate){
+    const geo=new T.BoxGeometry(g.span*2-4,24,g.span*2-4);
+    const mat=new T.MeshStandardMaterial({color:0x7a3cff,roughness:.55,emissive:0x2a0a66,emissiveIntensity:.6});
+    const box=new T.Mesh(geo,mat);box.position.set(g.x??0,-12,g.z);box.castShadow=box.receiveShadow=true;
+    const rim=new T.Mesh(new T.BoxGeometry(g.span*2,4,g.span*2),new T.MeshStandardMaterial({color:0xffd23a,emissive:0x664400}));
+    rim.position.y=11;box.add(rim);
+    this.root.add(box);
+    this.movers.push({gate:g,obj:box});
+  }
+  // Sliding wall: a striped block that sweeps across the track.
+  private slider(g:Gate){
+    const tex=this.stripes.clone();tex.wrapS=T.RepeatWrapping;tex.repeat.set(Math.max(1,g.span/30),1);tex.needsUpdate=true;
+    const block=new T.Group();block.position.set(g.x??0,0,g.z);this.root.add(block);
+    this.mesh(new T.BoxGeometry(g.span*2,g.height,36),[this.mat(PINK),this.mat(PINK),this.mat(0xffc2d9),this.mat(PINK),new T.MeshStandardMaterial({map:tex,roughness:.45}),new T.MeshStandardMaterial({map:tex,roughness:.45})] as unknown as T.Material,block,0,g.height/2,0);
+    this.movers.push({gate:g,obj:block});
+  }
   private build(layout:Layout,gates:Gate[]){
     this.clear();this.built=layout;
     for(const p of layout.pieces)this.slab(p);
@@ -259,6 +301,9 @@ export class Course {
       else if(g.kind==="ball")this.ball(g);
       else if(g.kind==="hammer")this.hammer(g);
       else if(g.kind==="bumper")this.bumpers(g);
+      else if(g.kind==="belt")this.belt(g);
+      else if(g.kind==="blink")this.blinkTile(g);
+      else if(g.kind==="slide")this.slider(g);
     }
     this.arch(layout.arch);
   }
@@ -272,6 +317,24 @@ export class Course {
       else if(g.kind==="hammer")m.obj.rotation.z=hammerAngle(g,tick);
       else if(g.kind==="ball"){m.obj.position.x=ballX(g,tick);m.obj.rotation.z=-ballX(g,tick)/g.height;}
       else if(g.kind==="bumper")m.extra!.forEach((b,i)=>b.position.x=bumperX(g,tick,i));
+      else if(g.kind==="belt"){
+        const map=((m.obj as T.Mesh).material as T.MeshStandardMaterial).map!;
+        map.offset.y=-(Math.hypot(g.speed,g.accel??0)*tick/60)%1;
+      }
+      else if(g.kind==="blink"){
+        const u=blinkPhase(g,tick), mat=(m.obj as T.Mesh).material as T.MeshStandardMaterial;
+        const warn=u>BLINK_UP-0.18 && u<BLINK_UP;
+        const gone=u>=BLINK_UP;
+        // Drops quickly when it goes, rises back just before it is solid again.
+        const drop=gone?Math.min(1,(u-BLINK_UP)/0.06)*(u>0.95?Math.max(0,1-(u-0.95)/0.05):1):0;
+        m.obj.position.y=-12-drop*260;
+        m.obj.visible=drop<0.98;
+        const shake=warn?Math.sin(tick*2.1)*1.6:0;
+        m.obj.position.x=(g.x??0)+shake;
+        mat.emissive.setHex(warn?0xff2a10:0x2a0a66);
+        mat.emissiveIntensity=warn?0.6+0.6*Math.abs(Math.sin(tick*.5)):0.6;
+      }
+      else if(g.kind==="slide")m.obj.position.x=slideX(g,tick);
       else if(g.kind==="pin"){
         const reach=25+g.span*pinOut(g,tick);
         m.obj.position.x=reach;

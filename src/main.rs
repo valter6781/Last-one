@@ -120,16 +120,16 @@ mod royale_tests {
         assert!(g.tiles.iter().any(|t| t.supports(f.x,f.y,g.tick)));
     }
     #[test]
-    fn standing_on_a_seam_lights_every_tile_you_touch(){
+    fn only_the_tile_under_you_lights_up(){
         let mut g=duel();g.fighters[1].x=145.;
         let a=g.tiles.iter().position(|t|t.layer==0&&t.x.abs()<1.&&t.y.abs()<1.).unwrap();
-        // the nearest neighbour of the centre tile; stand right on the edge between them
         let b=(0..g.tiles.len()).filter(|&i|i!=a&&g.tiles[i].layer==0)
             .min_by(|&i,&j|g.tiles[i].x.hypot(g.tiles[i].y).total_cmp(&g.tiles[j].x.hypot(g.tiles[j].y))).unwrap();
-        let (mx,my)=((g.tiles[a].x+g.tiles[b].x)/2.,(g.tiles[a].y+g.tiles[b].y)/2.);
-        while g.tick<STEP_FROM {g.fighters[0].x=mx;g.fighters[0].y=my;g.step();}
-        g.fighters[0].x=mx;g.fighters[0].y=my;g.step();
-        assert!(g.tiles[a].falls_at<=g.tick+STEP_FUSE && g.tiles[b].falls_at<=g.tick+STEP_FUSE,"both tiles glow");
+        // close to the seam, but still on the centre tile
+        let (mx,my)=(g.tiles[a].x+(g.tiles[b].x-g.tiles[a].x)*0.4,g.tiles[a].y+(g.tiles[b].y-g.tiles[a].y)*0.4);
+        while g.tick<=STEP_FROM+1 {g.fighters[0].x=mx;g.fighters[0].y=my;g.step();}
+        assert!(g.tiles[a].falls_at<=g.tick+STEP_FUSE,"your tile glows");
+        assert!(g.tiles[b].falls_at>g.tick+STEP_FUSE,"the neighbour does not");
     }
     #[test]
     fn three_floors_collapse_in_order(){
@@ -361,6 +361,9 @@ struct Fighter {
     flip: bool,
     #[serde(skip)]
     queued_flip: u8,
+    // Race: one "jump while falling" rescue per fall.
+    #[serde(skip)]
+    rescue: bool,
     // Ticks left before standing still starts to wear your tile (after landing on a floor).
     #[serde(skip)]
     settle: u8,
@@ -425,7 +428,7 @@ impl Fighter {
         let (q, r) = SPAWNS[slot % SPAWNS.len()];
         let (x, y) = tile_center(q, r);
         let elevation = 0.0;
-        Self { id, bot, alive: true, x, y, air: 0, flip:false, queued_flip:0, settle:0, lift:0., flip_origin:0., elevation,
+        Self { id, bot, alive: true, x, y, air: 0, flip:false, queued_flip:0, rescue:false, settle:0, lift:0., flip_origin:0., elevation,
             layer:0, drop_ticks:0, skill:0,recharge:0,shield:0,flash:0,last_skill:0,last_start:0,drop_to:None,bot_dir:[0.;2],bot_goal:[0.;2],bot_think:0,bot_pause:0,bot_pace:1., place:0, checkpoint:0, cooldown: 0, pulse: 0, velocity: [0.0; 2], slot, input: Input::default(), last_push: 0, last_jump: 0,
             last_dash: 0, facing: [0.0, -1.0], dash_cooldown: 0, dash_flash: 0,
             hit_flash: 0, skin: if bot { ((slot*3+1) as u8) % SKINS } else { 0 },
@@ -469,15 +472,14 @@ fn tile_center(q: i32, r: i32) -> (f32, f32) {
 
 // Every room uses the same seven-ring arena (169 tiles a floor).
 const RADIUS:i32=7;
-const FIRST_FALL:u32=180;
+const FIRST_FALL:u32=600;
 // Standing still heats a tile only after the opening, and the warning lasts ~1.8 s.
 // Standing still drops your tile only after the opening seconds, and only after you've
 // stood still for a moment (a bit quicker on the lower floors).
 // Hex-A-Gone rule: a touched tile glows for STEP_FUSE ticks (1.2 s) and then drops.
 const STEP_FROM:u32=120;
 const STEP_FUSE:u32=36;
-const STEP_SETTLE:u8=15;
-const FOOT:f32=9.;
+const STEP_SETTLE:u8=6;
 const SPAWNS:[(i32,i32);20]=[
     (0,2),(2,0),(0,-2),(-2,0),(-2,2),(2,-2),
     (0,4),(4,0),(0,-4),(-4,0),(-4,4),(4,-4),
@@ -499,13 +501,20 @@ fn lava_hex(_large: bool) -> Vec<Tile> {
         let (x, y) = tile_center(q, r);
         let index = index as u32;
         // Outer rings go first; the last tile falls after about 80 s.
-        let falls_at = FIRST_FALL + index * 7 - index.saturating_sub(110) * 2;
+        let falls_at = FIRST_FALL + index * 8 - index.saturating_sub(110) * 2;
         Tile { x, y, layer:0, rel:0, falls_at, height: 0.0 }
     }).collect()
 }
 
 const STOREY:f32=185.;
 const NEVER:u32=u32::MAX;
+/// Race rooms: "run-…" is track 1, "run2-…" … "run5-…" the others.
+fn race_track(code:&str)->Option<usize>{
+    if code.starts_with("run-"){ return Some(0); }
+    let b=code.as_bytes();
+    if b.len()>4 && code.starts_with("run") && b[4]==b'-' && (b'2'..=b'5').contains(&b[3]) { return Some((b[3]-b'1') as usize); }
+    None
+}
 const HUMAN_GRACE:u8=9;
 // Public rooms: 20 s to gather players before the first round, 12 s between rounds.
 // Short for now (user asked): 2 s before the first round and between rounds.
@@ -527,7 +536,7 @@ fn arena(large:bool)->Vec<Tile>{
                 (ring as f32*4.).min(16.)
             };
             let first=FIRST_FALL;
-            let (grace,pace)=if level==1{(120.,0.72)}else{(96.,0.58)};
+            let (grace,pace)=if level==1{(360.,0.8)}else{(300.,0.7)};
             tile.rel=grace as u32+((tile.falls_at-first) as f32*pace) as u32+(i as u32*17%49);
             tile.falls_at=NEVER;
             all.push(tile);
@@ -543,7 +552,11 @@ fn platform()->Vec<Tile>{
 
 #[derive(Serialize)]
 struct Match {
+    #[serde(skip)]
+    last_alive:Vec<u64>,
     race:bool,
+    // Which obstacle course (0..course::TRACKS) a race room runs.
+    track:u8,
     // 0 three floors, 1 obstacle course, 2 laser carousel, 3 moving walls.
     mode:u8,
     #[serde(skip)]
@@ -679,7 +692,7 @@ impl Match {
         let large = capacity == LARGE_CAPACITY;
         let bots = if capacity == 4 { 2 } else { 3 };
         let tiles=arena(large);
-        Self {race:false,mode:0,gates:vec![],finish_at:course::RACE_TICKS, fighters: (0..bots).map(|slot| Fighter::new(slot as u64, true, slot, large)).collect(), wear:vec![0;tiles.len()], tiles,breaking:vec![],
+        Self {last_alive:vec![],race:false,track:0,mode:0,gates:vec![],finish_at:course::RACE_TICKS, fighters: (0..bots).map(|slot| Fighter::new(slot as u64, true, slot, large)).collect(), wear:vec![0;tiles.len()], tiles,breaking:vec![],
             tick: 0, winner: None, over: false, capacity, reset_in: 0, starts_in: 60,
             floors:[Some(0),None,None], friends:false, public:false, lobby:false, host:None, map_rev:0, solo:false }
     }
@@ -703,6 +716,7 @@ impl Match {
 
     /// Lay out the tiles and hazards of a map (used at the start of every round too).
     fn build_map(&mut self) {
+        course::use_track(self.track as usize);
         let large=self.capacity==LARGE_CAPACITY;
         self.race=self.mode==1;
         self.breaking.clear();
@@ -758,6 +772,7 @@ impl Match {
     }
 
     fn map_json(&self)->Arc<str> {
+        course::use_track(self.track as usize);
         Arc::from(serde_json::json!({"tiles":self.tiles,"gates":self.gates,"finish":course::finish(),"course":if self.race{Some(course::layout())}else{None}}).to_string())
     }
 
@@ -775,6 +790,7 @@ impl Match {
     }
 
     fn step(&mut self) {
+        course::use_track(self.track as usize);
         if self.over {
             self.reset_in -= 1;
             if self.reset_in == 0 {
@@ -827,7 +843,12 @@ impl Match {
             let host=self.host;
             let mut go=false;
             if let Some(choice)=self.fighters.iter().find(|f| Some(f.id)==host).map(|f| f.input.map) {
-                if (1..=2).contains(&choice) { self.set_map(choice as u8-1); }
+                // 1 = three floors, 2..=6 = race tracks 1..5.
+                if choice==1 { self.set_map(0); }
+                else if (2..=1+course::TRACKS as u32).contains(&choice) {
+                    let t=(choice-2) as u8;
+                    if self.track!=t || self.mode!=1 { self.track=t; self.mode=255; self.set_map(1); }
+                }
             }
             for fighter in &mut self.fighters {
                 if self.race {course::start(fighter);}
@@ -1122,13 +1143,12 @@ impl Match {
         }
         let tick=self.tick;
         for (layer,x,y) in steps {
-            for k in 0..7 {
-                let (px,py)=if k==0 {(x,y)} else {let a=k as f32*std::f32::consts::TAU/6.;(x+FOOT*a.cos(),y+FOOT*a.sin())};
-                for (i,tile) in self.tiles.iter_mut().enumerate() {
-                    if tile.layer==layer && tile.falls_at>tick+STEP_FUSE && tile.supports(px,py,tick) {
-                        tile.falls_at=tick+STEP_FUSE;
-                        self.breaking.push((i,tile.falls_at));
-                    }
+            // Only the one tile you are standing on (under your centre) lights up.
+            if let Some((i,tile))=self.tiles.iter_mut().enumerate()
+                .find(|(_,t)| t.layer==layer && t.supports(x,y,tick)) {
+                if tile.falls_at>tick+STEP_FUSE {
+                    tile.falls_at=tick+STEP_FUSE;
+                    self.breaking.push((i,tile.falls_at));
                 }
             }
         }
@@ -1140,13 +1160,21 @@ impl Match {
                 self.activate_floor(layer);
             }
         }
+        let alive:Vec<u64>=self.fighters.iter().filter(|f|f.alive).map(|f|f.id).collect();
+        // Everyone left fell in the same tick: no draw, the one who held on nearest the centre wins.
+        let tie=if alive.is_empty() && !self.last_alive.is_empty() {
+            self.fighters.iter().filter(|f|self.last_alive.contains(&f.id))
+                .min_by(|a,b|(a.layer,a.x.hypot(a.y) as i32).cmp(&(b.layer,b.x.hypot(b.y) as i32))).map(|f|f.id)
+        } else { None };
+        if !alive.is_empty() { self.last_alive=alive; }
         let mut survivors = self.fighters.iter().filter(|fighter| fighter.alive);
         let winner = survivors.next();
         // Alone in a friends room you play until you fall.
         // If a friend leaves mid-round, the last one standing wins instead.
         let solo = self.solo && self.fighters.len()==1 && winner.is_some();
         if survivors.next().is_none() && !solo {
-            self.winner = winner.map(|fighter| fighter.id);
+            self.winner = winner.map(|fighter| fighter.id).or(tie);
+            self.last_alive.clear();
             self.over = true;
             self.reset_in = 60;
         }
@@ -1202,7 +1230,7 @@ async fn play(mut socket: WebSocket, lobby: Shared, capacity: usize, code: Strin
         let mut lobby = lobby.lock().unwrap();
         // "Играть" uses the shared code "pub": put the player into the first public room that is
         // still waiting and has a free seat, otherwise open the next one.
-        let public = matches!(code.as_str(), "pub"|"run-pub"|"laser-pub"|"wall-pub");
+        let public = matches!(code.as_str(), "pub"|"laser-pub"|"wall-pub") || (race_track(&code).is_some() && code.ends_with("-pub"));
         let code = if public {
             let mut n=1;
             while n<60 {
@@ -1223,11 +1251,11 @@ async fn play(mut socket: WebSocket, lobby: Shared, capacity: usize, code: Strin
         }
         let skill=lobby.season.ability(&profile.guest);
         let room = lobby.rooms.entry(key.clone()).or_insert_with(|| {
-            let mut game = if code.starts_with("run-"){ Match::race(capacity) }
+            let mut game = if let Some(t)=race_track(&code){ let mut g=Match::race_on(capacity,t); g.track=t as u8; g }
                 else if code.starts_with("laser-"){ Match::new(capacity).with_map(2) }
                 else if code.starts_with("wall-"){ Match::new(capacity).with_map(3) }
                 else { Match::new(capacity) };
-            if code.starts_with("f-") || code.starts_with("run-f-") { game=game.friends(); }
+            if code.starts_with("f-") || code.contains("-f-") { game=game.friends(); }
             if public { game=game.public(); }
             let map = game.map_json();
             Room { map_rev: game.map_rev, game, updates: watch::channel(String::new()).0, maps: watch::channel(map).0 }

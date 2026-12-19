@@ -86,7 +86,11 @@ export async function loadModel(config:ModelConfig,kind:Parameters<PrepareProtot
       let last:unknown;
       for(let i=0;i<3;i++){
         try{return await loader.loadAsync(i?url+(url.includes("?")?"&":"?")+"retry="+i:url);}
-        catch(error){last=error;await new Promise(r=>setTimeout(r,600*(i+1)));}
+        catch(error){last=error;console.warn("model",url,error);await new Promise(r=>setTimeout(r,600*(i+1)));}
+      }
+      // Some phones fail to unpack a compressed model: fall back to the plain (bigger) copy.
+      if(url.includes("/royale/")){
+        try{return await loader.loadAsync(url.replace("/royale/","/royale-raw/"));}catch(error){console.warn("raw model",error);}
       }
       throw last;
     };
@@ -239,7 +243,7 @@ export async function loadArena(prepare:PreparePrototype,firstSkin?:string|null)
     const worker=async()=>{for(let i=queue.shift();i!==undefined;i=queue.shift()) await need(i);};
     await Promise.all([worker(),worker(),worker()]);
   };
-  return {characters,portraits,streamRest,need,ready,tiles,decor,wall,wallPlacement:env.wall};
+  return {characters,portraits,streamRest,need,ready,failed:(i:number)=>failedAt.has(i)&&!ready(i),tiles,decor,wall,wallPlacement:env.wall};
 }
 
 export function cloneModel(model:LoadedModel){

@@ -56,12 +56,12 @@
       });
     }else if(page==="pass"){
       // Player level: free for everyone, every level pays coins.
-      const head=box("quest"),cap=box("caption","Уровень игрока "+lv.now+"  ·  до "+(lv.now+1)+": "+(me.xp-lv.from)+" / "+(lv.next-lv.from)+" XP");
+      const head=box("quest"),cap=box("caption","Уровень "+lv.now+" · "+(me.xp-lv.from)+"/"+(lv.next-lv.from)+" XP");
       cap.append(bar(me.xp-lv.from,lv.next-lv.from));
-      head.append(cap,box("stat","100–150 🪙 за уровень"),reward(0,false,lv.pending>0,lv.pending>0?"Забрать 🪙 "+lv.pending:"Копи XP","level"));
+      head.append(cap,reward(0,false,lv.pending>0,lv.pending>0?"Забрать 🪙 "+lv.pending:"Копи XP","level"));
       content.append(head);
       const level=Math.min(rewards.length,Math.floor(me.xp/100));
-      content.append(box("summary","Пропуск: уровень "+level+" / "+rewards.length+"    ·    "+me.xp+" XP    ·    🪙 "+me.coins),bar(me.xp,rewards.length*100));
+      content.append(box("summary","Ступень пропуска "+level+" / "+rewards.length+"    ·    "+me.xp+" XP    ·    🪙 "+me.coins),bar(me.xp,rewards.length*100));
       if(!me.premium){
         const buy=node("button","pass-buy","В магазин · Пропуск за 7 500 монет");
         buy.onclick=()=>{page="shop";render();};

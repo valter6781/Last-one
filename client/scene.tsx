@@ -155,7 +155,7 @@ class Arena3D {
       this.scene.add(mesh);
       return {mesh,matrix:part.matrix};
     }));
-    this.hall=new ChampionHall(canvas,art.characters,i=>art.ready?.(i)??true,i=>art.need?.(i));
+    this.hall=new ChampionHall(canvas,art.characters,i=>art.ready?.(i)??true,i=>art.need?.(i),i=>art.failed?.(i)??false);
     this.renderer.outputColorSpace=T.SRGBColorSpace;
     this.renderer.toneMapping=T.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure=1.10;
@@ -1019,7 +1019,8 @@ function RenderSettings() {
     return ()=>window.removeEventListener("last-one-quality",sync);
   },[]);
   const [camera,setCamera]=useState(cameraMode);
-  const [phones,setPhones]=useState(headsetEnabled);
+  const [music,setMusic]=useState(()=>Math.round(((window as any).lastOneSound?.music??.5)*100));
+  const [sfx,setSfx]=useState(()=>Math.round(((window as any).lastOneSound?.sfx??.8)*100));
   // Control presets in game.js switch the camera through this event.
   useEffect(()=>{
     const apply=(e:Event)=>{
@@ -1039,12 +1040,8 @@ function RenderSettings() {
       setSelected(next);
       try { localStorage.setItem("last-one-quality-v3",next); } catch { /* optional preference */ }
     }}><option value="low">Низкая</option><option value="medium">Средняя</option><option value="high">Высокая</option></select></label>
-    <label>Наушники Худи<input type="checkbox" checked={phones} onChange={e=>{
-      const show=e.currentTarget.checked;
-      setPhones(show);
-      try{localStorage.setItem("last-one-headset",show?"on":"off");}catch{/* optional */}
-      window.dispatchEvent(new CustomEvent("hoodie-headset",{detail:show}));
-    }}/></label>
+    <label>Музыка <input type="range" min="0" max="100" value={music} onChange={e=>{const v=Number(e.currentTarget.value);setMusic(v);(window as any).lastOneSound?.setMusic(v/100);}}/></label>
+    <label>Звуки <input type="range" min="0" max="100" value={sfx} onChange={e=>{const v=Number(e.currentTarget.value);setSfx(v);(window as any).lastOneSound?.setSfx(v/100);(window as any).lastOneSound?.play("jump");}}/></label>
     <output id="render-meter" aria-label="Частота кадров и вызовы рендера"/>
   </div>;
 }
@@ -1074,7 +1071,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-41";
+    runtime.src="game.js?v=land-44";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

@@ -1,5 +1,6 @@
 use super::{Fighter, Match, unit};
 use std::sync::OnceLock;
+use std::cell::Cell;
 
 // The obstacle course: bright platforms over the lava, built from modules (see `build`).
 pub const RACE_TICKS:u32=9000;
@@ -53,8 +54,17 @@ const HAMMER_PIVOT:f32=232.;
 #[allow(dead_code)]
 pub const PUNCH_PERIOD:f32=96.;
 pub const BUMPER_R:f32=30.;
+pub const BLINK_UP:f32=0.66;
+pub const SLIDE_REACH:f32=145.;
+/// Ticks you fall (and can still jump to save yourself) after leaving the floor.
+pub const FALL_TICKS:u8=14;
 const BUMPER_X:[f32;3]=[-150.,0.,150.];
 impl Gate{
+    /// Blinking tile: up for most of its cycle, flashing near the end, then gone for a moment.
+    pub fn blink_phase(&self,tick:u32)->f32{ ((tick as f32+self.accel)%self.speed)/self.speed }
+    pub fn solid(&self,tick:u32)->bool{ self.blink_phase(tick)<BLINK_UP }
+    /// Sliding wall: centre across the track.
+    pub fn slide_x(&self,tick:u32)->f32{ self.x+SLIDE_REACH*self.angle(tick).sin() }
     /// Hammer head position across the track and above the floor (same on the phone).
     pub fn hammer(&self,tick:u32)->(f32,f32,f32){
         let w=self.speed*tick as f32+self.phase;
@@ -142,9 +152,12 @@ impl Gate{
                 Some([t[0]*push,t[1]*push+4.])
             }
             "slide" if self.hits(f,tick)=>{
-                let v=145.*self.speed*(self.angle(tick)).cos();
-                Some([(v*2.).clamp(-8.,8.),15.])
+                // Shoved sideways with the wall and back down the track.
+                let v=SLIDE_REACH*self.speed*(self.angle(tick)).cos();
+                let side=if v.abs()>0.3{v.signum()}else{(f.x-self.slide_x(tick)).signum()};
+                Some([side*(8.+v.abs()*2.).min(14.),12.])
             }
+            "belt"|"blink"=>None,
             _ if self.hits(f,tick)=>Some([0.,15.]),
             _=>None,
         }
@@ -163,7 +176,7 @@ impl Gate{
         let (x,z)=(f.x-self.x,f.y-self.z);
         let (along,across)=match self.kind{
             "spin"=>(x*a.cos()+z*a.sin(),z*a.cos()-x*a.sin()),
-            "slide"=>(x-145.*a.sin(),z),
+            "slide"=>(f.x-self.slide_x(tick),z),
             _=>(x,z)
         };
         along.abs()<=self.span+12. && across.abs()<=if self.kind=="slide"{27.}else{20.}
@@ -186,7 +199,15 @@ pub struct Layout{
     pub finish:f32,
     pub arch:f32,
 }
-pub fn layout()->&'static Layout{ static L:OnceLock<Layout>=OnceLock::new(); L.get_or_init(build) }
+/// Race tracks. Each room runs one; a match sets it with `use_track` before it simulates
+/// (a whole tick runs on one thread without yielding, so a thread-local is enough).
+pub const TRACKS:usize=5;
+thread_local!{ static TRACK:Cell<usize>=const{Cell::new(0)}; }
+pub fn use_track(t:usize){ TRACK.with(|c|c.set(t.min(TRACKS-1))); }
+pub fn layout()->&'static Layout{
+    static L:OnceLock<Vec<Layout>>=OnceLock::new();
+    &L.get_or_init(||vec![build(),belts(),blinks(),pushers(),chaos()])[TRACK.with(|c|c.get())]
+}
 
 const BLUE:&str="#2ec4ff";const YELLOW:&str="#ffc928";const ORANGE:&str="#ff9a2a";const CARPET:&str="#f2c12e";
 struct B{ l:Layout }
@@ -327,6 +348,10 @@ fn inside(p:&Piece,x:f32,y:f32,m:f32)->bool{
     })
 }
 pub fn ground(x:f32,y:f32)->bool{ layout().pieces.iter().any(|p|inside(p,x,y,9.)) }
+/// Floor under you right now: the fixed pieces plus blinking tiles that are currently up.
+pub fn ground_at(x:f32,y:f32,tick:u32,gates:&[Gate])->bool{
+    ground(x,y) || gates.iter().any(|g|g.kind=="blink" && g.solid(tick) && (x-g.x).abs()<=g.span+9. && (y-g.z).abs()<=g.span+9.)
+}
 fn path_at(y:f32)->[f32;3]{
     let p=&layout().path;
     if y>=p[0][1]{return p[0];}
@@ -414,6 +439,18 @@ pub fn steer(f:&Fighter, tick:u32, gates:&[Gate])->([f32;2],bool,bool){
             target=if (gaps[0]-f.x).abs()<(gaps[1]-f.x).abs(){gaps[0]}else{gaps[1]};
         }
     }
+    // Blinking tiles: wait at the edge while the tile just ahead is gone or about to go
+    // (but never wait on a tile that is itself about to drop).
+    let on_blink=|x:f32,y:f32,t:u32| gates.iter().filter(|g|g.kind=="blink").find(|g|(x-g.x).abs()<=g.span+4. && (y-g.z).abs()<=g.span+4.).map(|g|g.solid(t));
+    let here=on_blink(f.x,f.y,tick+12);
+    if here!=Some(false) && !ground(f.x,f.y-55.) {
+        let land=path_at(f.y-95.);
+        let gap=on_blink(f.x,f.y-55.,tick).is_none();
+        if on_blink(f.x,f.y-55.,tick+22)==Some(false) { wait=true; }
+        // Across a real gap, only jump onto a tile that will still be up when you land.
+        if gap && (on_blink(land[0],f.y-95.,tick+30)==Some(false) || on_blink(land[0],f.y-95.,tick+55)==Some(false)) { wait=true; }
+    }
+    let ground=|x:f32,y:f32| ground_at(x,y,tick,gates);
     // Jump across gaps: the floor ends just ahead and there is somewhere to land.
     let land=path_at(f.y-105.);
     let mut direction=unit((target-f.x)*0.03,if wait{0.}else{-1.});
@@ -433,8 +470,11 @@ pub fn steer(f:&Fighter, tick:u32, gates:&[Gate])->([f32;2],bool,bool){
     (direction,false,jump && f.air==0)
 }
 impl Match{
-    pub fn race(capacity:usize)->Self{
+    pub fn race(capacity:usize)->Self{ Self::race_on(capacity,0) }
+    pub fn race_on(capacity:usize,track:usize)->Self{
+        use_track(track);
         let mut game=Self::new(capacity);
+        game.track=track as u8;
         game.race=true;
         game.mode=1;
         game.gates=gates();
@@ -456,11 +496,25 @@ impl Match{
             }
             collide(f,&self.gates);
             if f.air==0 {
-                if ground(f.x,f.y){
+                if ground_at(f.x,f.y,self.tick,&self.gates){
                     // A few ticks of "coyote time" after the edge, so a late jump still counts.
                     f.grace=if f.bot{3}else{6};
+                    f.rescue=!f.bot; f.elevation=0.;
                     for (i,&c) in l.checkpoints.iter().enumerate(){ if f.y<=c {f.checkpoint=f.checkpoint.max(i as i32);} }
-                }else if f.grace>0{f.grace-=1;}else{restore(f);}
+                    // Conveyor belts carry whoever stands on them.
+                    for g in self.gates.iter().filter(|g|g.kind=="belt"){
+                        if (f.x-g.x).abs()<=g.span && (f.y-g.z).abs()<=g.height { f.x+=g.accel; f.y+=g.speed; }
+                    }
+                }else if f.grace>0{
+                    f.grace-=1;
+                    // Falling: you sink towards the lava; jump now and you are saved.
+                    if f.elevation<0. || f.grace<FALL_TICKS { f.elevation-=3.+(FALL_TICKS-f.grace.min(FALL_TICKS)) as f32*0.9; }
+                }else if f.rescue{
+                    f.rescue=false; f.grace=FALL_TICKS;
+                }else{ f.elevation=0.; restore(f); }
+            } else if f.elevation<0. {
+                // A rescue jump lifts you back up to floor level.
+                f.elevation=(f.elevation+7.).min(0.);
             }
             // The whole finish platform counts, not only the carpet between the rails.
             if f.y<=l.finish && f.x.abs()<=260.{
@@ -496,7 +550,7 @@ mod tests {
         assert!(g.fighters[0].x<=335.,"rail holds you in: {}",g.fighters[0].x);
         assert_eq!(g.fighters[0].checkpoint,3);
         let f=&mut g.fighters[0];f.x=0.;f.y=-1440.;f.input.x=0.;f.hit_flash=0;f.air=0;
-        for _ in 0..9{g.step();}
+        for _ in 0..(8+FALL_TICKS as u32){g.step();}
         assert!((g.fighters[0].y-(-1500.)).abs()<20.,"back at the hall: {}",g.fighters[0].y);
     }
     #[test]
@@ -564,9 +618,198 @@ mod tests {
         }
     }
     #[test]
+    fn every_track_is_connected(){
+        for t in 0..TRACKS{
+            use_track(t);
+            let l=layout();
+            let gates=gates();
+            // Blinking tiles count as floor here (they are up most of the time).
+            let floor=|x:f32,y:f32| ground(x,y) || gates.iter().any(|g|g.kind=="blink" && (x-g.x).abs()<=g.span+9. && (y-g.z).abs()<=g.span+9.);
+            for &c in &l.checkpoints{ let p=path_at(c); assert!(ground(p[0],c),"track {t} checkpoint {c}"); }
+            assert!(l.checkpoints.windows(2).all(|w|w[0]>w[1]),"track {t} checkpoints in order");
+            let mut y=120.;let mut gap=0.;
+            while y>l.finish-200.{ let p=path_at(y); if floor(p[0],y){gap=0.;}else{gap+=5.;assert!(gap<90.,"track {t} gap at {y}");} y-=5.; }
+        }
+        use_track(0);
+    }
+    #[test]
+    fn jumping_while_falling_saves_you(){
+        use_track(0);
+        let mut g=Match::race(4);g.starts_in=0;
+        // Run off the start pad's side edge, then jump while sinking.
+        let f=human(&mut g);f.x=0.;f.y=-332.;f.grace=0;f.air=0;f.rescue=true;f.checkpoint=0;
+        for _ in 0..3{g.step();}
+        assert!(g.fighters[0].elevation<0.,"sinking");
+        let y=g.fighters[0].y;
+        g.fighters[0].input.jump+=1;g.fighters[0].input.y=-1.;
+        for _ in 0..40{g.step();}
+        assert!(g.fighters[0].y<y-50.,"carried on forward instead of respawning: {} vs {}",g.fighters[0].y,y);
+    }
+    #[test]
+    fn bots_finish_every_track(){
+        let mut bad=vec![];
+        for t in 1..TRACKS{
+            let mut g=Match::race_on(8,t);
+            for _ in 0..(RACE_TICKS+400){g.step();if g.over{break;}}
+            if g.winner.is_none(){ bad.push((t,g.fighters.iter().map(|f|f.y as i32).collect::<Vec<_>>())); }
+            else { eprintln!("track {t} winner at tick {}",g.tick); }
+        }
+        assert!(bad.is_empty(),"{bad:?}");
+        use_track(0);
+    }
+    #[test]
     fn bots_can_finish(){
         let mut g=Match::race(8);
         for _ in 0..(RACE_TICKS+400){g.step();if g.over{break;}}
         assert!(g.over && g.winner.is_some(),"tick {} best {:?}",g.tick,g.fighters.iter().map(|f|f.y as i32).collect::<Vec<_>>());
+    }
+}
+
+impl B{
+    fn new()->Self{ B{l:Layout{pieces:vec![],walls:vec![],gates:vec![],path:vec![],checkpoints:vec![],finish:0.,arch:0.}} }
+    /// The same start pad on every track.
+    fn start_pad(&mut self){
+        self.trap(130.,300.,-180.,200.);
+        self.wall(0.,136.,600.,12.);
+        self.path(0.,130.,140.);self.path(0.,-170.,110.);
+        self.l.checkpoints.push(40.);
+    }
+    /// Finish platform starting at `y` (carpet between rails, arch over it).
+    fn finale(&mut self,y:f32){
+        self.trap(y,200.,y-475.,300.);
+        self.rect_at(0.,y-235.,300.,300.,CARPET,1.5);
+        for s in [-1.,1.]{ self.wall(s*156.,y-225.,10.,250.); }
+        self.path(0.,y-10.,70.);self.path(0.,y-455.,70.);
+        self.l.checkpoints.push(y-25.);
+        self.l.arch=y-175.;self.l.finish=y-175.;
+    }
+    /// Conveyor belt: pushes you by (vx,vy) every tick while you stand on it.
+    fn belt(&mut self,x:f32,z:f32,half_w:f32,half_l:f32,vx:f32,vy:f32){ self.gate("belt",x,z,vy,half_w,half_l,0.,vx); }
+    /// Blinking tile (a square floor tile that drops away for part of its cycle).
+    fn blink(&mut self,x:f32,z:f32,half:f32,period:f32,offset:f32){ self.gate("blink",x,z,period,half,0.,0.,offset); }
+    /// Sliding wall: a block that sweeps across the track and shoves you aside.
+    fn slider(&mut self,x:f32,z:f32,half_w:f32,height:f32,speed:f32,phase:f32){ self.gate("slide",x,z,speed,half_w,height,phase,0.); }
+    fn sides(&mut self,y_mid:f32,len:f32,half:f32){ for s in [-1.,1.]{ self.wall(s*(half+6.),y_mid,12.,len); } }
+}
+
+/// Track 2: conveyors. Belts push you back (or sideways), the middle one gives a boost under spinners.
+fn belts()->Layout{
+    let mut b=B::new();
+    b.start_pad();
+    // Three belts: back, forward, back. The fast middle lane has two spinners across it.
+    b.rect(0.,-490.,540.,620.,BLUE); b.sides(-490.,620.,270.);
+    b.belt(-180.,-490.,80.,300.,0.,1.8); b.belt(0.,-490.,80.,300.,0.,-1.8); b.belt(180.,-490.,80.,300.,0.,1.8);
+    b.spinner(0.,-420.,0.05,95.,false); b.spinner(0.,-640.,-0.055,95.,false);
+    b.path(0.,-200.,60.);b.path(0.,-790.,60.);
+    b.l.checkpoints.push(-230.);
+    // Stones over the lava; two of them have belts pulling you sideways off the edge.
+    b.stone(-50.,-865.,150.,95.,false); b.stone(50.,-995.,150.,95.,true); b.stone(-50.,-1125.,150.,95.,true); b.stone(0.,-1255.,170.,100.,false);
+    b.belt(50.,-995.,55.,44.,1.0,0.); b.belt(-50.,-1125.,55.,44.,-1.0,0.);
+    b.path(-50.,-865.,15.);b.path(50.,-995.,12.);b.path(-50.,-1125.,12.);b.path(0.,-1255.,30.);
+    b.l.checkpoints.push(-1255.);
+    // Corridor of sliding walls over a slow backward belt.
+    b.rect(0.,-1655.,360.,690.,BLUE); b.sides(-1655.,690.,180.);
+    b.belt(0.,-1655.,175.,335.,0.,1.1);
+    for (k,z) in [-1430.,-1570.,-1710.,-1850.].into_iter().enumerate(){ b.slider(0.,z,75.,60.,0.04+k as f32*0.006,k as f32*1.7); }
+    b.path(0.,-1320.,60.);b.path(0.,-1990.,60.);
+    b.l.checkpoints.push(-1330.);
+    b.finale(-2030.);
+    b.belt(0.,-2140.,190.,80.,0.,1.8);
+    b.l
+}
+
+/// Track 3: blinking tiles. Floors that vanish for a moment, hammers, then a blinking staircase.
+fn blinks()->Layout{
+    let mut b=B::new();
+    b.start_pad();
+    b.rect(0.,-330.,400.,300.,BLUE);
+    b.spinner(0.,-330.,0.035,190.,false);
+    b.path(0.,-200.,80.);b.path(0.,-470.,80.);
+    // A field of blinking tiles: one floor, holes keep opening in it.
+    for row in 0..6 { for col in -1..=1 {
+        let (x,z)=(col as f32*105.,-540.-row as f32*105.);
+        b.blink(x,z,45.,150.,((row*37+(col+1)*53)%150) as f32);
+    }}
+    b.path(0.,-540.,40.);b.path(0.,-1065.,40.);
+    b.l.checkpoints.push(-300.);
+    // Hammer platform.
+    b.rect(0.,-1365.,360.,520.,BLUE);
+    for (k,z) in [-1240.,-1380.,-1520.].into_iter().enumerate(){ b.gate("hammer",0.,z,0.047+k as f32*0.006,HAMMER_ARM,1.05,k as f32*2.1,0.); }
+    b.path(0.,-1120.,60.);b.path(0.,-1610.,60.);
+    b.l.checkpoints.push(-1130.);
+    // Blinking stepping stones over the lava (they cycle one after another).
+    for (k,(x,z)) in [(-60.,-1680.),(60.,-1810.),(-60.,-1940.),(60.,-2070.)].into_iter().enumerate(){
+        b.blink(x,z,50.,170.,((170-42*k as i32).rem_euclid(170)) as f32);
+        b.path(x,z,12.);
+    }
+    b.l.checkpoints.push(-1600.);
+    b.finale(-2150.);
+    b.l
+}
+
+/// Track 4: pushers. Sliding walls, a narrow bridge with rolling balls, a puncher hall.
+fn pushers()->Layout{
+    let mut b=B::new();
+    b.start_pad();
+    b.rect(0.,-600.,420.,840.,BLUE); b.sides(-600.,840.,210.);
+    for (k,z) in [-300.,-430.,-560.,-690.,-820.,-950.].into_iter().enumerate(){
+        let s=if k%2==0{1.}else{-1.};
+        b.slider(0.,z,70.,60.,s*(0.045+k as f32*0.004),k as f32*1.3);
+    }
+    b.path(0.,-200.,70.);b.path(0.,-1000.,70.);
+    // Narrow bridge, balls roll across it: jump them.
+    b.rect(0.,-1300.,130.,560.,BLUE);
+    for (k,z) in [-1130.,-1290.,-1450.].into_iter().enumerate(){ b.gate("ball",0.,z,0.05+k as f32*0.008,120.,20.,k as f32*1.4,0.); }
+    b.path(0.,-1030.,25.);b.path(0.,-1570.,25.);
+    b.l.checkpoints.push(-1040.);
+    // Puncher hall with two more sliding walls.
+    b.rect(0.,-1900.,600.,640.,BLUE); b.sides(-1900.,640.,300.);
+    for (k,y) in [-1680.,-1820.,-1960.,-2100.].into_iter().enumerate(){
+        for s in [-1.,1.]{ b.gate("pin",s*280.,y+if s>0.{25.}else{-25.},80.,170.,1.,if s>0.{std::f32::consts::PI}else{0.},(k as f32*19.+if s>0.{40.}else{0.})%80.); }
+    }
+    b.slider(0.,-1750.,60.,60.,0.05,0.); b.slider(0.,-2030.,60.,60.,-0.055,1.);
+    b.path(0.,-1600.,60.);b.path(0.,-2200.,60.);
+    b.l.checkpoints.push(-1600.);
+    b.finale(-2250.);
+    b.l
+}
+
+/// Track 5: chaos. Everything at once and faster.
+fn chaos()->Layout{
+    let mut b=B::new();
+    b.start_pad();
+    b.rect(0.,-450.,520.,540.,BLUE); b.sides(-450.,540.,260.);
+    b.spinner(0.,-450.,0.032,245.,true);
+    b.belt(-190.,-450.,60.,260.,0.,2.2); b.belt(190.,-450.,60.,260.,0.,2.2);
+    b.path(0.,-200.,60.);b.path(0.,-710.,60.);
+    // Blinking bridge in two columns.
+    for row in 0..5 { for (c,x) in [-55.,55.].into_iter().enumerate(){
+        b.blink(x,-780.-row as f32*130.,50.,120.,((row*41+c*60)%120) as f32);
+    }}
+    b.path(-55.,-780.,10.);b.path(-55.,-1300.,10.);
+    b.l.checkpoints.push(-230.);
+    // Narrow hammer bridge on a backward belt.
+    b.rect(0.,-1655.,240.,590.,BLUE);
+    b.belt(0.,-1655.,118.,290.,0.,1.2);
+    for (k,z) in [-1480.,-1640.,-1800.].into_iter().enumerate(){ b.gate("hammer",0.,z,0.052+k as f32*0.006,HAMMER_ARM,1.05,k as f32*1.7,0.); }
+    b.path(0.,-1370.,40.);b.path(0.,-1940.,40.);
+    b.l.checkpoints.push(-1375.);
+    // Bumpers and sliding walls.
+    b.rect(0.,-2225.,520.,520.,BLUE); b.sides(-2225.,520.,260.);
+    b.gate("bumper",0.,-2100.,0.034,70.,BUMPER_R,0.,0.);
+    b.slider(0.,-2250.,70.,60.,0.055,0.); b.slider(0.,-2380.,70.,60.,-0.06,1.2);
+    b.path(0.,-1975.,100.);b.path(0.,-2475.,100.);
+    b.l.checkpoints.push(-1980.);
+    b.finale(-2515.);
+    b.l
+}
+#[cfg(test)]
+mod debug_tracks {
+    use super::*;
+    #[test] #[ignore]
+    fn trace(){
+        for t in [1usize,2] { eprintln!("TRACK {t}");
+        let mut g=Match::race_on(8,t);
+        for k in 0..3000 { g.step(); if k%90==0 { let f=&g.fighters[g.fighters.len()-1]; eprintln!("{k} x{:.0} y{:.0} air{} hit{} cp{} el{:.0}",f.x,f.y,f.air,f.hit_flash,f.checkpoint,f.elevation); } } }
     }
 }
