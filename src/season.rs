@@ -19,7 +19,10 @@ const REWARDS:[u32;15]=[100,150,200,150,300,200,250,250,350,400,300,400,500,600,
 fn day()->u64{SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()/86400}
 
 #[derive(Serialize,Deserialize,Clone,Default)]
-struct ResultRow{place:usize,size:usize,seconds:u32,points:u32,xp:u32,win:bool,skin:u8}
+#[serde(default)]
+struct ResultRow{place:usize,size:usize,seconds:u32,points:u32,xp:u32,win:bool,skin:u8,
+    // Race only: which track (1..5, 0 = survival), finish time in ticks, a new personal best?
+    track:u8,time:u32,record:bool}
 
 #[derive(Serialize,Deserialize,Clone,Default)]
 #[serde(default)]
@@ -28,7 +31,9 @@ struct Player{
     name:String,flag:String,skin:u8,points:u32,wins:u32,rounds:u32,xp:u32,coins:u32,
     date:u64,actions:[u32;5],daily:[bool;5],rewards:[bool;15],history:Vec<ResultRow>,
     // Player levels already paid out.
-    levels:u32
+    levels:u32,
+    // Best finish time on each race track, in ticks (0 = never finished).
+    best:[u32;5],
 }
 impl Player{
     fn reset_day(&mut self,today:u64){
@@ -85,7 +90,11 @@ impl Player{
         self.rounds+=1;self.wins+=win as u32;self.points+=points;self.xp+=xp;
         self.actions[0]=1;
         if place<=3{self.actions[4]=1;}
-        self.history.insert(0,ResultRow{place,size:game.capacity,seconds:(game.tick/30) as u32,points,xp,win,skin:p.skin});
+        let (track,time)=if game.race && p.place>0 {(game.track+1,game.tick)} else {(0,0)};
+        let t=game.track as usize;
+        let record=time>0 && t<5 && (self.best[t]==0 || time<self.best[t]);
+        if record { self.best[t]=time; }
+        self.history.insert(0,ResultRow{place,size:game.capacity,seconds:(game.tick/30) as u32,points,xp,win,skin:p.skin,track,time,record});
         self.history.truncate(10);
     }
 }
@@ -154,11 +163,17 @@ impl Season{
         let rank=list.iter().position(|(k,_)|k.as_str()==id).map(|v|v+1);
         let top:Vec<_>=list.iter().take(50).map(|(k,p)|json!({"name":p.name,"flag":p.flag,"skin":p.skin,
             "points":p.points,"wins":p.wins,"rounds":p.rounds,"self":k.as_str()==id})).collect();
+        // Fastest players on each track.
+        let records:Vec<Vec<Value>>=(0..5).map(|t|{
+            let mut v:Vec<_>=self.players.iter().filter(|(_,p)|p.best[t]>0).collect();
+            v.sort_by_key(|(_,p)|p.best[t]);
+            v.iter().take(5).map(|(k,p)|json!({"name":p.name,"flag":p.flag,"time":p.best[t],"self":k.as_str()==id})).collect()
+        }).collect();
         let level=level_of(me.xp);
         let floor=LEVEL_STEP*level*(level+1)/2;
         let next=LEVEL_STEP*(level+1)*(level+2)/2;
         let pending:u32=(me.levels+1..=level).map(level_reward).sum();
-        Json(json!({"me":me,"rank":rank,"top":top,"goals":GOALS,"xp":XP,"rewards":REWARDS,"prices":PRICES,
+        Json(json!({"me":me,"rank":rank,"top":top,"records":records,"goals":GOALS,"xp":XP,"rewards":REWARDS,"prices":PRICES,
             "level":{"now":level,"from":floor,"next":next,"pending":pending,"max":MAX_LEVEL}}))
     }
 }

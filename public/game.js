@@ -496,7 +496,8 @@ function results(data){
     const row=me?.history?.[0];
     const fresh=row && me.rounds>(seasonBefore?.rounds??-1);
     if(!fresh){ if(Date.now()-start<6000) setTimeout(ask,700); return; }
-    reward.textContent="+"+row.xp+" XP  ·  +"+(row.win?100:25)+" 🪙";
+    const t=row.time?(" · ⏱ "+Math.floor(row.time/1800)+":"+String(Math.floor(row.time/30)%60).padStart(2,"0")+"."+Math.floor(row.time%30/3)):"";
+    reward.textContent="+"+row.xp+" XP  ·  +"+(row.win?100:25)+" 🪙"+t+(row.record?"  🔥 Новый рекорд!":"");
     seasonBefore=me;
   });
   setTimeout(ask,500);

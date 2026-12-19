@@ -107,6 +107,18 @@
         row.append(box("gold","#"+(i+1)),node("i","flag "+p.flag),box("nick",p.name),box("stat",p.points+" очк."));
         content.append(row);
       });
+      // Track records: the fastest finish on each obstacle course, and your own best.
+      const fmt=t=>Math.floor(t/1800)+":"+String(Math.floor(t/30)%60).padStart(2,"0")+"."+Math.floor(t%30/3);
+      const names=["Классика","Конвейеры","Мигающие плиты","Стены-толкачи","Хаос"];
+      if(data.records){
+        content.append(node("h3","","Рекорды трасс"));
+        data.records.forEach((list,t)=>{
+          const row=box("leader");
+          const best=list[0];
+          row.append(box("gold",(t+1)+""),box("nick",names[t]+(best?" · "+best.name:"")),box("stat",best?fmt(best.time):"—"),box("stat",me.best&&me.best[t]?"ты "+fmt(me.best[t]):""));
+          content.append(row);
+        });
+      }
       if(me.history.length)content.append(node("h3","","Последние раунды"));
       for(const r of me.history)content.append(box("record",r.place+" / "+r.size+"    ·    "+r.seconds+" с    ·    +"+r.points+" очк.    ·    +"+r.xp+" XP"));
     }
