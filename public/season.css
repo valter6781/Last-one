@@ -558,3 +558,13 @@ html.tg-bar #season.wide[open]{margin-top:calc(var(--tg-top) + 2px);max-height:c
 #skin-picker .skins button[aria-pressed=true] .pick-act{background:#2bd47a;color:#06331c;box-shadow:0 3px 0 #0f7a43}
 #skin-picker .pick-name{font-size:13px;font-weight:900;text-transform:uppercase;color:#fff;text-shadow:0 1px 0 #0007}
 #skin-picker .skin-heading .bp-close{background:#2b1d6b!important;color:#fff!important;border:1px solid #8f7ad8!important;box-shadow:none!important;width:36px;height:36px;min-height:36px;padding:0}
+/* Jump: a clean drawn icon, centred over the label. */
+#jump::before{content:""!important;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3l6 6.5h-3.8V15a4 4 0 0 1-4 4H6v-3h4.2a1 1 0 0 0 1-1V9.5H6z' fill='white' stroke='%23391e6b' stroke-width='.8' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat!important}
+.in-match .actions button{justify-content:center;text-align:center}
+.in-match .actions button::before{margin:0 auto}
+/* Long move names («Щит-таран», «Невесомость») fit inside the round button. */
+#push.long{font-size:9px!important;letter-spacing:-.2px;line-height:1.05;padding:4px!important;word-break:break-word}
+.lang-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 10px;font-weight:800}
+.lang-row span{margin-right:4px}
+.lang-row button{min-height:36px;padding:4px 12px;border-radius:12px;border:1px solid #8f7ad8;background:#241858;color:#fff;font-weight:800}
+.lang-row button[aria-pressed=true]{border-color:#ffd75a;background:#3c2a8a;box-shadow:0 0 0 2px #ffd75a55}

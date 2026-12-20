@@ -691,7 +691,7 @@ byId("lobby").addEventListener("submit", event => {
       updateRoundHud(data,player);
       if(player?.alive && !data.starts_in && !data.lobby && data.tick>20) cameraTip();
       if (player) showFighter(player.skin ?? skin);
-      { const mv=window.lastOneMoves?.fx?.[window.lastOneMoves.map[player?.skin??skin]??0]; if(mv && push.dataset.icon!==mv.icon) push.dataset.icon=mv.icon; }
+      { const mv=window.lastOneMoves?.fx?.[window.lastOneMoves.map[player?.skin??skin]??0]; if(mv && push.dataset.icon!==mv.icon){ push.dataset.icon=mv.icon; push.classList.toggle("long",mv.name.length>7); } }
       const waiting = data.starts_in > 0;
       updateFriends(data);
       const finished=Boolean(player?.place);
@@ -1096,3 +1096,6 @@ fitTopRow();
 
 // The menu is ready: fade the splash screen out.
 window.lastOneSplashDone?.();
+
+// Language buttons in settings.
+document.querySelectorAll("[data-lang]").forEach(b=>{ b.setAttribute("aria-pressed",String(b.dataset.lang===(window.lastOneLang||"ru"))); b.addEventListener("click",()=>{ if(b.dataset.lang!==(window.lastOneLang||"ru")) window.lastOneSetLang?.(b.dataset.lang); }); });

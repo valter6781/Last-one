@@ -1,4 +1,5 @@
 import * as T from "three";
+import {MoveFx} from "./move-fx";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {createPortal} from "react-dom";
 import {displayHeadset,headsetEnabled,cloneModel,loadArena,makeActions,parts,releaseAssets} from "./arena-assets";
@@ -106,6 +107,8 @@ function createEmberTexture(){
 class Arena3D {
   private readonly renderer:T.WebGLRenderer;
   private readonly scene=new T.Scene();
+  private readonly moveFx=new MoveFx(this.scene);
+  private lastPulse=new Map<number,number>();
   private readonly camera=new T.PerspectiveCamera(39,1,5,3300);
   private readonly hall:ChampionHall;
   private readonly skyMap=caldera(this.scene);
@@ -501,6 +504,7 @@ class Arena3D {
       this.removeActor(id,a);
     }
     for(const fighter of frame.fighters) this.drawActor(fighter,frame,dt);
+    this.moveFx.update(dt);
     const mine=frame.you===undefined?undefined:this.actors.get(frame.you);
     this.localMarker.visible=Boolean(mine?.root.visible && mine.fall===undefined);
     if(mine && this.localMarker.visible){
@@ -775,6 +779,7 @@ class Arena3D {
     actor.animation?.mixer.stopAllAction();
     if(actor.animation) actor.animation.mixer.uncacheRoot(actor.animation.mixer.getRoot());
     this.scene.remove(actor.root,actor.wave,actor.trail);
+    this.moveFx.remove(id);
     if(actor.fx){this.scene.remove(actor.fx);actor.fx.geometry.dispose();(actor.fx.material as T.Material).dispose();}
     ((actor.trail.children[0] as T.Mesh).material as T.Material).dispose();
     actor.bubble.geometry.dispose();
@@ -995,7 +1000,7 @@ class Arena3D {
     a.bubble.visible=!!f.shield;
     const pulse=f.pulse??0;
     const splashing=rag?.sunk!==undefined && frame.now-rag.sunk<650;
-    a.wave.visible=splashing||f.alive&&(pulse>0 || !!f.flash || Boolean(f.dash_flash) || Boolean(f.hit_flash));
+    a.wave.visible=splashing||f.alive&&((pulse>0&&!(f.skin??0)) || !!f.flash || Boolean(f.dash_flash) || Boolean(f.hit_flash));
     if(splashing){
       const s=(frame.now-rag!.sunk!)/650, wave=a.wave.material as T.MeshBasicMaterial;
       a.wave.position.set(rag!.px,this.molten.position.y+3,rag!.pz);
@@ -1015,8 +1020,13 @@ class Arena3D {
         wave.opacity=f.flash*.071;
       }
     }
+    // Signature move effects: lightning, fire, water, a real shield… (see move-fx.ts)
+    { const p=f.alive?(f.pulse??0):0, prev=this.lastPulse.get(f.id)??0;
+      if(p>prev && p>=8){ const mv=MOVE_FX[f.skin??0]??MOVE_FX[0]; this.moveFx.spawn(f.skin??0,a.root.position.x,floor,a.root.position.z,a.angle,mv.reach); }
+      this.lastPulse.set(f.id,p);
+      this.moveFx.status(f.id,f.skin??0,f.alive?(f.shield??0):0,f.alive?((f as {haste?:number}).haste??0):0,a.root.position.x,floor,a.root.position.z,a.angle); }
     if(a.fx){
-      const p=f.alive?(f.pulse??0):0, mv=MOVE_FX[FIGHTER_MOVE[f.skin??0]??0];
+      const p=0, mv=MOVE_FX[FIGHTER_MOVE[f.skin??0]??0];
       a.fx.visible=p>0;
       if(p>0){
         a.fx.position.set(a.root.position.x,floor+14,a.root.position.z);
@@ -1128,7 +1138,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-69";
+    runtime.src="game.js?v=land-71";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;
