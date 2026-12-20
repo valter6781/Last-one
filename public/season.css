@@ -540,3 +540,21 @@ html.tg-bar #season.wide[open]{margin-top:calc(var(--tg-top) + 2px);max-height:c
 .bp-buy .silver{font-size:15px}
 .bp-xp.now{background:linear-gradient(#9dfbff,#38c8ff);box-shadow:0 0 0 2px #fff8,0 0 10px #38c8ff}
 .bp-buy:disabled{filter:saturate(.7);opacity:.8}
+/* Fighter picker in the same style as the fighter shop. */
+#skin-picker{background:radial-gradient(ellipse at top,#4b2fa6,#1b1250 60%,#120c38)!important;border-color:#ffd75a88!important}
+#skin-picker .skin-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+#skin-picker .skin-heading h2.bp-title{margin:0}
+#skin-picker .skins button{display:flex!important;flex-direction:column;align-items:center;gap:3px;border-radius:14px!important;border:2px solid #b997ff!important;background:linear-gradient(#7d4fe0,#43249a)!important;padding:6px 6px 8px!important}
+#skin-picker .skins button[data-tier=rare]{background:linear-gradient(#3f7be6,#1d3f9a)!important;border-color:#8cc0ff!important}
+#skin-picker .skins button[data-tier=epic]{background:linear-gradient(#e0475f,#8a1f3a)!important;border-color:#ff9db0!important}
+#skin-picker .skins button[data-tier=legend]{background:linear-gradient(#ffb43a,#c96a12)!important;border-color:#ffe28a!important}
+#skin-picker .skins button[data-tier=pass]{background:linear-gradient(#22a868,#10643d)!important;border-color:#8affc4!important}
+#skin-picker .skins button[aria-pressed=true]{box-shadow:0 0 0 3px #ffd75a,0 0 16px #ffb3244d!important;color:#fff!important}
+#skin-picker .skins button>span:first-child,#skin-picker .skins button>:first-child:not(canvas){font-size:13px;font-weight:900;text-transform:uppercase;color:#fff;text-shadow:0 1px 0 #0007}
+#skin-picker .skins canvas{background:none!important;max-width:120px}
+#skins button .move{color:#ffe27a!important;text-shadow:0 1px 0 #0008}
+#skins button .move-info{color:#f1e9ff!important;min-height:2.4em}
+.pick-act{width:90%;min-height:28px;display:grid;place-items:center;border-radius:10px;background:linear-gradient(#ffe27a,#ffa611);color:#3a1b00;font-weight:900;font-size:12px;box-shadow:0 3px 0 #9a5208}
+#skin-picker .skins button[aria-pressed=true] .pick-act{background:#2bd47a;color:#06331c;box-shadow:0 3px 0 #0f7a43}
+#skin-picker .pick-name{font-size:13px;font-weight:900;text-transform:uppercase;color:#fff;text-shadow:0 1px 0 #0007}
+#skin-picker .skin-heading .bp-close{background:#2b1d6b!important;color:#fff!important;border:1px solid #8f7ad8!important;box-shadow:none!important;width:36px;height:36px;min-height:36px;padding:0}

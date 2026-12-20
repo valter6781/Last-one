@@ -918,6 +918,10 @@ function updateLocks(){
     b.classList.toggle("locked",!owned);
     b.classList.toggle("pass",window.lastOneSeasonData?.fighter_prices?.[i]===-1);
     lock.hidden=owned; lock.textContent=owned?"":priceLabel(i);
+    // Same card look as the fighter shop: colour by rarity, a button line at the bottom.
+    const pr=window.lastOneSeasonData?.fighter_prices?.[i];
+    b.dataset.tier=pr===-1?"pass":pr>=6000?"legend":pr>=500?"epic":pr>=400?"rare":"common";
+    const act=b.querySelector(".pick-act"); if(act) act.textContent=!owned?(pr===-1?"🎟 В ПАССЕ":"КУПИТЬ"):(i===skin?"✓ ВЫБРАН":"ВЫБРАТЬ");
     // Your fighters come first, together; then the shop from cheapest to the pass ones.
     const p=window.lastOneSeasonData?.fighter_prices?.[i];
     b.style.order=String(owned?i:p===-1?900+i:100+Math.round((p||0)/100)*30+i);
@@ -935,7 +939,9 @@ for (const [index, item] of portraits.entries()) {
   const move=document.createElement("span");move.className="move";move.textContent=mv?mv.icon+" "+mv.name:"";move.title=mv?.info||"";
   const info=document.createElement("span");info.className="move-info";info.textContent=mv?.info||"";
   const lock=document.createElement("span");lock.className="lock";lock.hidden=true;
-  button.append(item.canvas, item.label, move, info, lock);
+  const act=document.createElement("span");act.className="pick-act";
+  const name=document.createElement("span");name.className="pick-name";name.textContent=item.label;
+  button.append(name, item.canvas, move, info, act, lock);
   button.setAttribute("aria-pressed",String(skin === index));
   button.addEventListener("click",async()=>{
     if(!ownsFighter(index)){
@@ -950,7 +956,7 @@ for (const [index, item] of portraits.entries()) {
       if(!ownsFighter(index)){ toast("Не получилось купить, попробуй ещё раз",true); return; }
       window.lastOneSound?.play("win");toast("🎉 Новый боец: "+item.label);
     }
-    skin = index;
+    skin = index; setTimeout(updateLocks,0);
     localStorage.setItem("last-one-skin",item.id);
     showFighter(skin);
     [...selector.children].forEach((entry,i)=>entry.setAttribute("aria-pressed",String(i===skin)));
