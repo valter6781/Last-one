@@ -35,7 +35,8 @@
     const w=box("wallet"); const plus=node("button","plus","+"); plus.title="Магазин"; plus.onclick=()=>{page="shop";render();};
     const shop=node("button","to-shop","🛍 Магазин"); shop.onclick=()=>{page="shop";render();};
     const back=node("button","to-shop",page==="shop"?"🎟 Пасс":"🏠 Меню"); back.onclick=()=>{ if(page==="shop"){page="pass";render();} else dialog.close(); };
-    const sv=box("silver-pill"); sv.append(silver(me.coins),plus); w.append(sv,page==="shop"?back:shop); return w;
+    const close=node("button","bp-close","✕"); close.setAttribute("aria-label","Закрыть"); close.onclick=()=>dialog.close();
+    const sv=box("silver-pill"); sv.append(silver(me.coins),plus); w.append(sv,page==="shop"?back:shop,close); return w;
   }
   let passView="track";
   function renderPass(me,lv){
@@ -53,10 +54,10 @@
     const crew=box("bp-crew"); for(const [,f] of pf) crew.append(portrait(f));
     const silverTotal=rewards.reduce((a,b)=>a+b,0);
     side.append(crew,box("bp-epic","ЭПИЧЕСКИЕ НАГРАДЫ"),box("bp-sub","Персонажи и серебро!"));
-    const sum=box("bp-sum"); sum.append(document.createTextNode("Награды: "),silver(silverTotal),document.createTextNode(" + "+pf.size+" бойца")); side.append(sum);
+    const sum=box("bp-sum"); const l1=box(""); l1.append(silver(silverTotal),document.createTextNode(" серебра")); sum.append(box("bp-sum-t","В пассе:"),l1,box("","+ "+pf.size+" эпических бойца")); side.append(sum);
     const price=data.prices?.[0]??6000;
     const buy=node("button","bp-buy",me.premium?"✓ Пасс куплен":"");
-    if(!me.premium){ buy.append(document.createTextNode("КУПИТЬ ПАСС · "),silver(price)); buy.disabled=me.coins<price;
+    if(!me.premium){ buy.append(box("","КУПИТЬ ПАСС"),silver(price)); buy.disabled=me.coins<price;
       if(me.coins<price) buy.title="Нужно ещё "+fmt(price-me.coins)+" серебра";
       buy.onclick=()=>{ buy.textContent="Точно купить за "+fmt(price)+"?"; buy.onclick=()=>{buy.disabled=true;refresh({kind:"buy",index:0});}; };
     } else buy.disabled=true;
@@ -95,7 +96,7 @@
         const btn=reward(i,got,me.premium&&reached,me.premium&&reached?"Забрать":"Закрыто","pass");
         if(got) btn.textContent="✓ Есть";
         card.append(btn);
-        cell.append(card,box("bp-xp",((i+1)*step)+" XP"+(level===i?" ◂":"")));
+        cell.append(card,box("bp-xp"+(level===i?" now":""),((i+1)*step)+" XP"));
         track.append(cell);
       });
       const scroll=d=>track.scrollBy({left:d*track.clientWidth*.7,behavior:"smooth"});

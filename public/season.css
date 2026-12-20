@@ -531,3 +531,12 @@ html.tg-bar #season.wide[open]{margin-top:calc(var(--tg-top) + 2px);max-height:c
 #skin-picker .skins button{background:radial-gradient(ellipse at 50% 35%,#622eab,#161341 85%)!important;padding:4px 4px 8px!important}
 #skin-picker .skins canvas{background:radial-gradient(ellipse 42% 8% at 50% 93%,#e0b9ff 0,#8048f4 45%,transparent 75%)}
 #skins button .move{font-size:12px;margin-top:0}
+#season.wide .skin-heading{display:none}
+#season.wide .bp-head{padding-right:0}
+.bp-close{width:36px;height:36px;min-height:36px;border-radius:12px;border:1px solid #8f7ad8;background:#2b1d6b;color:#fff;font-size:17px;font-weight:900;line-height:1;padding:0;display:grid;place-items:center}
+.bp-sum{display:grid;gap:1px;line-height:1.25;width:100%;box-sizing:border-box}
+.bp-sum-t{color:#cfc3ff;font-size:10px}
+.bp-buy{display:grid;gap:1px;line-height:1.15}
+.bp-buy .silver{font-size:15px}
+.bp-xp.now{background:linear-gradient(#9dfbff,#38c8ff);box-shadow:0 0 0 2px #fff8,0 0 10px #38c8ff}
+.bp-buy:disabled{filter:saturate(.7);opacity:.8}
