@@ -30,7 +30,7 @@
   const fmt=n=>Number(n||0).toLocaleString("ru-RU");
   const coin=()=>node("i","coin","");
   function silver(n){ const s=node("span","silver"); s.append(coin(),document.createTextNode(" "+fmt(n))); return s; }
-  function portrait(index){ const f=fighters()[index]; const img=node("img","port"); img.alt=f?.label||""; img.src="/art/portraits/"+(f?.id||"hoodie")+".webp?v=6"; return img; }
+  function portrait(index){ const f=fighters()[index]; const img=node("img","port"); img.alt=f?.label||""; img.src="/art/portraits/"+(f?.id||"hoodie")+".webp?v=7"; return img; }
   function wallet(me){
     const w=box("wallet"); const plus=node("button","plus","+"); plus.title="Магазин"; plus.onclick=()=>{page="shop";render();};
     const shop=node("button","to-shop","🛍 Магазин"); shop.onclick=()=>{page="shop";render();};
