@@ -8,8 +8,18 @@ use tokio::sync::watch;
 // Economy, paced for an active player (~15 rounds a day): about 400 coins a day, so one ability
 // takes about a week and everything (pass + three abilities = 14 500) about a month.
 // The pass (4 000) pays back 5 100 over 15 steps of 1 000 XP (about two weeks of play).
-const PRICES:[u32;4]=[4000,2500,3500,4500];
-pub const PASS_STEP:u32=1000;
+const PRICES:[u32;4]=[6000,2500,3500,4500];
+// Battle pass: 15 steps of 100 pass XP. Pass XP comes from the 8 pass tasks (100 each) and from
+// playing: +10 a round, +25 more for a win.
+pub const PASS_STEP:u32=100;
+const PASS_ROUND_XP:u32=10; const PASS_WIN_XP:u32=25;
+/// Pass tasks: (text, goal). Each pays 100 pass XP once per season.
+pub const PASS_TASKS:[(&str,u32);8]=[
+    ("Выиграй 5 раз в выживании",5),("Прыгни 50 раз",50),("Сыграй 15 раундов",15),("Финишируй в забеге 5 раз",5),
+    ("Столкни 15 соперников",15),("Используй свой приём 30 раз",30),("Попади в тройку 10 раз",10),("Сделай 20 сальто",20)];
+const PASS_TASK_XP:u32=100;
+/// Season 1 ends at the start of this day (days since 1970): 3 January 2027.
+const SEASON_END_DAY:u64=20821;
 // Coins per round: a win, any other finish, each rival you knock off.
 const WIN_COINS:u32=50; const ROUND_COINS:u32=10; const KNOCK_COINS:u32=5;
 // Player levels: each level needs 25 XP more than the last (25, 50, 75 ...) and pays 20/30/40 coins.
@@ -19,14 +29,15 @@ fn level_of(xp:u32)->u32{ let mut l=0; while l<MAX_LEVEL && xp>=LEVEL_STEP*(l+1)
 fn level_reward(level:u32)->u32{ [20,30,40][((level.max(1)-1)%3) as usize] }
 const GOALS:[u32;5]=[1,5,3,3,1];
 const XP:[u32;5]=[60,45,40,40,75];
-// Fighters: four are free; the rest cost coins (0 = free, u32::MAX = only from the pass).
-// Index order is characters.json. Common 2 000, rare 3 500, epic 5 000 (weeks of play each).
-pub const FIGHTER_PRICES:[u32;23]=[0,0,2000,3500,3500,2000,3500,0,3500,0,5000,u32::MAX,u32::MAX,2000,3500,5000,2000,2000,5000,2000,u32::MAX,3500,5000];
-// Pass steps that also unlock a pass-only fighter: step 5 Кибер-кид, 10 Пантера, 15 Дракон Кун.
+// Fighters: four are free; the rest cost silver (0 = free, u32::MAX = only from the pass).
+// Index order is characters.json. 250-500, Кибер-кид 6 000; Дракон Кун and Пантера only in the pass.
+pub const FIGHTER_PRICES:[u32;23]=[0,0,400,450,400,250,450,0,400,0,500,u32::MAX,6000,250,500,250,250,500,500,400,u32::MAX,250,250];
+// Pass steps that unlock a fighter: step 5 Дракон Кун, 9 Пантера, 13 Кибер-кид.
 /// Beta: every fighter is open to every tester. Set to false to turn the fighter shop on.
 pub const BETA_ALL_FIGHTERS:bool=true;
-pub const PASS_FIGHTERS:[(usize,u8);3]=[(4,12),(9,20),(14,11)];
-const REWARDS:[u32;15]=[100,150,200,150,300,200,250,250,350,400,300,400,500,600,1000];
+pub const PASS_FIGHTERS:[(usize,u8);3]=[(4,11),(8,20),(12,12)];
+// Silver on each step (0 = the step gives a fighter instead); step 15 is the big chest.
+const REWARDS:[u32;15]=[100,150,200,150,0,200,250,250,0,400,300,400,0,600,1000];
 
 fn day()->u64{SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()/86400}
 
@@ -51,6 +62,8 @@ struct Player{
     // Daily gift: last day it was taken and how many days in a row.
     gift_day:u64,
     streak:u32,
+    // Battle pass XP and the pass tasks (progress, claimed).
+    pass_xp:u32,pass_prog:[u32;8],pass_done:[bool;8],
 }
 /// Coins for the daily gift on day N of a streak (grows for a week).
 pub fn gift(streak:u32)->u32{ 20+10*streak.min(7).saturating_sub(1) }
@@ -93,7 +106,10 @@ impl Player{
             "level" if self.levels<level_of(self.xp)=>{
                 while self.levels<level_of(self.xp){self.levels+=1;self.coins+=level_reward(self.levels);}
             }
-            "pass" if self.premium && i<REWARDS.len() && self.xp>=PASS_STEP*(i as u32+1) && !self.rewards[i]=>{
+            "passtask" if i<PASS_TASKS.len() && !self.pass_done[i] && self.pass_prog[i]>=PASS_TASKS[i].1=>{
+                self.pass_done[i]=true;self.pass_xp+=PASS_TASK_XP;
+            }
+            "pass" if self.premium && i<REWARDS.len() && self.pass_xp>=PASS_STEP*(i as u32+1) && !self.rewards[i]=>{
                 self.rewards[i]=true;self.coins+=REWARDS[i];
                 if let Some(&(_,f))=PASS_FIGHTERS.iter().find(|(s,_)|*s==i) { if !self.fighters.contains(&f){self.fighters.push(f);} }
             }
@@ -106,6 +122,11 @@ impl Player{
         for (i,done) in [(p.air==AIR_TICKS && !p.flip) || (p.air==FLIP_TICKS && p.flip),p.dash_flash==9,p.pulse==10].iter().enumerate(){
             if *done{self.actions[i+1]=(self.actions[i+1]+1).min(GOALS[i+1]);}
         }
+        // Pass tasks that count moments in the match: jumps, moves, flips.
+        let bump=|pr:&mut [u32;8],i:usize|{pr[i]=(pr[i]+1).min(PASS_TASKS[i].1);};
+        if p.air==AIR_TICKS && !p.flip { bump(&mut self.pass_prog,1); }
+        if p.pulse==10 { bump(&mut self.pass_prog,5); }
+        if p.air==FLIP_TICKS && p.flip { bump(&mut self.pass_prog,7); }
         if p.alive && p.place==0 && !game.over{return;}
         let win=game.winner==Some(p.id);
         let place=if game.race{
@@ -122,6 +143,14 @@ impl Player{
         self.rounds+=1;self.wins+=win as u32;self.points+=points;self.xp+=xp;
         self.actions[0]=1;
         if place<=3{self.actions[4]=1;}
+        // Battle pass: XP for playing and the round-end pass tasks.
+        self.pass_xp+=PASS_ROUND_XP+if win{PASS_WIN_XP}else{0};
+        let pr=&mut self.pass_prog; let cap=|i:usize|PASS_TASKS[i].1;
+        if win && !game.race { pr[0]=(pr[0]+1).min(cap(0)); }
+        pr[2]=(pr[2]+1).min(cap(2));
+        if game.race && p.place>0 { pr[3]=(pr[3]+1).min(cap(3)); }
+        pr[4]=(pr[4]+p.knocks as u32).min(cap(4));
+        if place<=3 { pr[6]=(pr[6]+1).min(cap(6)); }
         let (track,time)=if game.race && p.place>0 {(game.track+1,game.tick)} else {(0,0)};
         let t=game.track as usize;
         let record=time>0 && t<5 && (self.best[t]==0 || time<self.best[t]);
@@ -211,7 +240,7 @@ impl Season{
         let pending:u32=(me.levels+1..=level).map(level_reward).sum();
         let gift_ready=me.gift_day!=day();
         let next_streak=if me.gift_day+1==day() {me.streak+1} else {1};
-        Json(json!({"me":me,"rank":rank,"top":top,"records":records,"gift":{"ready":gift_ready,"day":if gift_ready{next_streak}else{me.streak},"coins":gift(if gift_ready{next_streak}else{me.streak})},"goals":GOALS,"xp":XP,"rewards":REWARDS,"prices":PRICES,"pass_step":PASS_STEP,"beta_fighters":BETA_ALL_FIGHTERS,"fighter_prices":FIGHTER_PRICES.map(|p|if p==u32::MAX{-1i64}else{p as i64}),"pass_fighters":PASS_FIGHTERS,"pay":[WIN_COINS,ROUND_COINS,KNOCK_COINS],
+        Json(json!({"me":me,"rank":rank,"top":top,"records":records,"gift":{"ready":gift_ready,"day":if gift_ready{next_streak}else{me.streak},"coins":gift(if gift_ready{next_streak}else{me.streak})},"goals":GOALS,"xp":XP,"rewards":REWARDS,"prices":PRICES,"pass_step":PASS_STEP,"pass_tasks":PASS_TASKS.map(|(t,g)|json!([t,g])),"pass_task_xp":PASS_TASK_XP,"season_days_left":SEASON_END_DAY.saturating_sub(day()),"beta_fighters":BETA_ALL_FIGHTERS,"fighter_prices":FIGHTER_PRICES.map(|p|if p==u32::MAX{-1i64}else{p as i64}),"pass_fighters":PASS_FIGHTERS,"pay":[WIN_COINS,ROUND_COINS,KNOCK_COINS],
             "level":{"now":level,"from":floor,"next":next,"pending":pending,"max":MAX_LEVEL}}))
     }
 }
@@ -245,20 +274,24 @@ mod tests{
         p.reset_day(2);
         assert!(!p.claim("task",0));
         assert!(!p.claim("pass",0));
-        p.premium=true;p.xp=PASS_STEP-60;p.actions[0]=1;
+        p.premium=true;p.actions[0]=1;
         assert!(p.claim("task",0));
         assert!(!p.claim("task",0));
+        assert!(!p.claim("pass",0),"no pass XP yet");
+        // A pass task gives the pass XP for the first step.
+        assert!(!p.claim("passtask",1));
+        p.pass_prog[1]=50;
+        assert!(p.claim("passtask",1)); assert!(!p.claim("passtask",1));
+        assert_eq!(p.pass_xp,PASS_TASK_XP);
         assert!(p.claim("pass",0));
         assert!(!p.claim("pass",0));
-        p.reset_day(3);
-        assert_eq!((p.actions[0],p.coins,p.xp),(0,100,PASS_STEP));
-        assert!(!p.claim("pass",0));
+        assert_eq!(p.coins,100);
     }
     #[test]
     fn goals_shop_and_pass_are_atomic(){
         let mut p=Player::default();
-        p.xp=PASS_STEP;
-        assert!(!p.claim("pass",0));
+        p.pass_xp=PASS_STEP;
+        assert!(!p.claim("pass",0),"pass not bought");
         assert!(!p.claim("equip",2));
         assert!(!p.claim("goal",0));
         p.wins=5;p.played=53999;
@@ -267,7 +300,7 @@ mod tests{
         p.played+=1;
         assert!(p.claim("goal",1));assert_eq!(p.coins,500);
         assert!(!p.claim("buy",0));
-        p.coins+=3900;
+        p.coins+=5900;
         assert!(p.claim("buy",0));assert_eq!(p.coins,400);
         assert!(p.claim("pass",0));assert_eq!(p.coins,500);
         assert!(!p.claim("buy",1));p.coins+=2000;
@@ -280,10 +313,11 @@ mod tests{
     fn fighters_cost_coins_and_the_pass_gives_its_own(){
         let mut p=Player::default();
         assert!(!p.claim("fighter",0),"free ones aren't bought");
-        assert!(!p.claim("fighter",2));
-        p.coins=2000; assert!(p.claim("fighter",2)); assert_eq!(p.coins,0); assert!(!p.claim("fighter",2));
+        assert!(!p.claim("fighter",5));
+        p.coins=250; assert!(p.claim("fighter",5)); assert_eq!(p.coins,0); assert!(!p.claim("fighter",5));
         p.coins=99999; assert!(!p.claim("fighter",11),"pass-only fighter can't be bought");
-        p.premium=true; p.xp=PASS_STEP*15;
+        assert!(p.claim("fighter",12),"Кибер-кид can be bought for 6 000"); p.fighters.retain(|&f|f!=12);
+        p.premium=true; p.pass_xp=PASS_STEP*15;
         for i in 0..15 { assert!(p.claim("pass",i)); }
         for (_,f) in PASS_FIGHTERS { assert!(p.fighters.contains(&f)); }
     }

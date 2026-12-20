@@ -927,6 +927,7 @@ function updateLocks(){
     [...selector.children].forEach((entry,i)=>entry.setAttribute("aria-pressed",String(i===0))); }
 }
 window.addEventListener("season-data",updateLocks);
+window.lastOneFighters=portraits.map(p=>({id:p.id,label:p.label}));
 for (const [index, item] of portraits.entries()) {
   const button = document.createElement("button");
   button.type = "button";
@@ -944,7 +945,7 @@ for (const [index, item] of portraits.entries()) {
       if(!price) return;
       if(coins<price){ const pay=window.lastOneSeasonData?.pay||[50,10,5]; note("🔒 Нужно ещё "+(price-coins).toLocaleString("ru-RU")+" 🪙 — играй раунды: победа +"+pay[0]+", остальные +"+pay[1]+", подарок дня и задания тоже дают монеты",true); return; }
       const ask=(text)=>new Promise(ok=>tg?.showConfirm?tg.showConfirm(text,ok):ok(window.confirm(text)));
-      if(!await ask("Купить бойца «"+item.label+"» за "+price.toLocaleString("ru-RU")+" монет?")) return;
+      if(!await ask("Купить бойца «"+item.label+"» за "+price.toLocaleString("ru-RU")+" серебра?")) return;
       await window.lastOneClaim?.("fighter",index);
       if(!ownsFighter(index)){ toast("Не получилось купить, попробуй ещё раз",true); return; }
       window.lastOneSound?.play("win");toast("🎉 Новый боец: "+item.label);
