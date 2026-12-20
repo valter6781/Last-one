@@ -527,3 +527,7 @@ html.tg-bar #season.wide[open]{margin-top:calc(var(--tg-top) + 2px);max-height:c
 .bp-track{gap:4px 8px}
 @media (max-height:430px){.bp-label{font-size:10px}.bp-name{font-size:9px}.bp-xp{font-size:10px;padding:0 6px}.bp-head{margin-bottom:3px}.bp-title{font-size:20px}.bp-side{padding:5px;gap:2px}.bp-crew .port{width:40px}.bp-buy{min-height:34px;font-size:12px}.bp-sum{font-size:10px}.bp-foot-btn{min-height:32px;font-size:12px}}
 #season.wide .bp-head{padding-right:52px}#season.wide .skin-heading{background:none;padding:0;width:auto}
+/* Picker cards: the glowing pedestal sits under the fighter itself, not across the name and ability text. */
+#skin-picker .skins button{background:radial-gradient(ellipse at 50% 35%,#622eab,#161341 85%)!important;padding:4px 4px 8px!important}
+#skin-picker .skins canvas{background:radial-gradient(ellipse 42% 8% at 50% 93%,#e0b9ff 0,#8048f4 45%,transparent 75%)}
+#skins button .move{font-size:12px;margin-top:0}
