@@ -3,7 +3,7 @@
 const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
 const shortest=(a:number)=>Math.atan2(Math.sin(a),Math.cos(a));
 // Far back and fairly high, so the edges of the arena are always in view.
-const defaultPitch=.74, defaultDistance=440;
+const defaultPitch=.6, defaultDistance=470;
 
 // Exact critically damped spring. Retain velocity on a second press so a
 // reversal brakes first. Cap the spring extension on large half-turns.
