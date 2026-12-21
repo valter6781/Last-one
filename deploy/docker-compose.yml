@@ -1,0 +1,20 @@
+services:
+  game:
+    build: ..
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - PORT=10000
+    volumes:
+      - game-data:/app/data   # season progress survives updates
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    command: caddy reverse-proxy --from ${DOMAIN} --to game:10000
+    volumes:
+      - caddy-data:/data
+    depends_on: [game]
+volumes:
+  game-data:
+  caddy-data:
