@@ -39,11 +39,20 @@ export class MoveFx {
   private coneGeo = (half: number) => { const g = new T.RingGeometry(.2, 1, 24, 1, Math.PI / 2 - half, half * 2); g.rotateX(-Math.PI / 2); return g; };
   constructor(private scene: T.Scene) { this.ringGeo.rotateX(-Math.PI / 2); }
 
+  // One shared material per look (no new material per particle: that stuttered phones in big rooms).
+  private mats = new Map<string, T.SpriteMaterial>();
   private sprite(tex: T.Texture, color = 0xffffff, additive = true) {
-    const s = new T.Sprite(new T.SpriteMaterial({ map: tex, color, transparent: true, depthWrite: false, blending: additive ? T.AdditiveBlending : T.NormalBlending }));
-    this.scene.add(s); return s;
+    const key = tex.uuid + color + additive;
+    let m = this.mats.get(key);
+    if (!m) { m = new T.SpriteMaterial({ map: tex, color, transparent: true, depthWrite: false, blending: additive ? T.AdditiveBlending : T.NormalBlending }); this.mats.set(key, m); }
+    const s = new T.Sprite(m); this.scene.add(s); return s;
   }
+  /** Fewer particles when many fighters are around, the graphics are low, or the effect is far away. */
+  budget = 1;
+  camera?: T.Camera;
   private burst(tex: T.Texture, at: T.Vector3, n: number, o: { speed: number; up?: number; dir?: number; spread?: number; size: number; life: number; color?: number; grow?: number; gravity?: number; additive?: boolean; drag?: number }) {
+    n = Math.max(1, Math.round(n * this.budget));
+    if (this.parts.length > 140) return;
     for (let i = 0; i < n; i++) {
       const a = o.dir === undefined ? Math.random() * Math.PI * 2 : o.dir + (Math.random() - .5) * (o.spread ?? .8);
       const sp = o.speed * (.6 + Math.random() * .6);
@@ -64,17 +73,20 @@ export class MoveFx {
     this.scene.add(line); this.bolts.push({ line, life, max: life, from: from.clone(), to: to.clone() }); this.jag(this.bolts[this.bolts.length - 1]);
   }
   private jag(b: Bolt) {
-    const pts: T.Vector3[] = []; const n = 9;
+    const n = 9; const g = b.line.geometry;
+    let attr = g.getAttribute("position") as T.BufferAttribute | undefined;
+    if (!attr) { attr = new T.BufferAttribute(new Float32Array((n + 1) * 3), 3); g.setAttribute("position", attr); }
     for (let i = 0; i <= n; i++) {
-      const p = b.from.clone().lerp(b.to, i / n);
-      if (i > 0 && i < n) p.add(new T.Vector3((Math.random() - .5) * 26, (Math.random() - .5) * 18, (Math.random() - .5) * 26));
-      pts.push(p);
+      const t = i / n, j = i > 0 && i < n;
+      attr.setXYZ(i, b.from.x + (b.to.x - b.from.x) * t + (j ? (Math.random() - .5) * 26 : 0), b.from.y + (b.to.y - b.from.y) * t + (j ? (Math.random() - .5) * 18 : 0), b.from.z + (b.to.z - b.from.z) * t + (j ? (Math.random() - .5) * 26 : 0));
     }
-    b.line.geometry.setFromPoints(pts);
+    attr.needsUpdate = true;
   }
 
   /** A fighter just used their move. */
   spawn(move: number, x: number, y: number, z: number, angle: number, reach: number) {
+    // Far away: skip it (nobody sees the details, and it costs frames).
+    if (this.camera && this.camera.position.distanceTo(new T.Vector3(x, y, z)) > 1400) return;
     const at = new T.Vector3(x, y + 30, z), floor = new T.Vector3(x, y + 4, z);
     const fwd = (d: number) => new T.Vector3(x + Math.sin(angle) * d, y + 30, z + Math.cos(angle) * d);
     switch (move) {
@@ -180,12 +192,12 @@ export class MoveFx {
   update(dt: number) {
     for (let i = this.parts.length - 1; i >= 0; i--) {
       const p = this.parts[i]; p.life -= dt;
-      if (p.life <= 0) { this.scene.remove(p.s); p.s.material.dispose(); this.parts.splice(i, 1); continue; }
+      if (p.life <= 0) { this.scene.remove(p.s); this.parts.splice(i, 1); continue; }
       p.v.multiplyScalar(Math.pow(p.drag, dt * 30)); p.v.y -= p.gravity * dt;
       p.s.position.addScaledVector(p.v, dt);
       p.s.scale.multiplyScalar(1 + (p.grow - 1) * dt);
-      p.s.material.rotation += p.spin * dt;
-      p.s.material.opacity = Math.min(1, p.life / p.max * 1.6);
+      // Fade out by shrinking (the material is shared).
+      if (p.life < p.max * .35) p.s.scale.multiplyScalar(Math.max(0, 1 - dt * 6));
     }
     for (let i = this.bolts.length - 1; i >= 0; i--) {
       const b = this.bolts[i]; b.life -= dt;

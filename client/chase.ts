@@ -2,7 +2,7 @@
 // network velocity: sideways motion, recoil and a dash must never steer the camera.
 const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
 const shortest=(a:number)=>Math.atan2(Math.sin(a),Math.cos(a));
-const defaultPitch=.58, defaultDistance=300;
+const defaultPitch=.58, defaultDistance=330;
 
 // Exact critically damped spring. Retain velocity on a second press so a
 // reversal brakes first. Cap the spring extension on large half-turns.
@@ -216,10 +216,10 @@ export class ChaseCamera {
     this.facing+=shortest(this.course-this.facing)*(1-Math.exp(-dt*17));
     this.pitch=this.tilt.step(this.pitch,this.targetPitch,dt,21);
     this.distance=this.boom.step(this.distance,this.targetDistance,dt,16);
-    this.x=this.followX.step(this.x,x,dt,14);
-    this.z=this.followZ.step(this.z,z,dt,14);
+    this.x=this.followX.step(this.x,x,dt,9);
+    this.z=this.followZ.step(this.z,z,dt,9);
     const height=floor+jump*.42;
-    this.y=snap?height:this.followY.step(this.y,height,dt,17);
+    this.y=snap?height:this.followY.step(this.y,height,dt,11);
     const portrait=clamp(1/Math.max(.4,aspect)-1,0,1);
     // On the course: a little higher and farther, so you see the next jump over your own head.
     const radius=this.distance*(1+.14*portrait)*(race?1.12:1);

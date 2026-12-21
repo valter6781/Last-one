@@ -28,9 +28,11 @@ const matchStatus = byId("match-status");
 let roomTiles = [], baseTimes = [], gates=[],finish=-1764,course=null;
 const mode=byId("mode");
 let leaving = false;
+// Leave during a match: one tap on the door, then confirm (so a thumb can't quit by accident).
 byId("leave-match").addEventListener("click",()=>{
-  leaving=true;
-  socket?.close();
+  const go=()=>{ leaving=true; socket?.close(); };
+  const text="Выйти из матча?";
+  if(tg?.showConfirm) tg.showConfirm(text,ok=>{ if(ok) go(); }); else if(window.confirm(text)) go();
 });
 byId("match-invite").addEventListener("click",e=>shareInvite(e.currentTarget));
 byId("leave-options").addEventListener("click",()=>{byId("options").close();leaving=true;socket?.close();});

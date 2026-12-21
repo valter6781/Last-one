@@ -390,7 +390,7 @@ dialog[open]{max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:
 #round-hud>*+*:not([hidden]){border-left:1px solid #8755bd66!important}
 #round-hud #tile-danger{display:none!important}
 body:not(.race-match) #round-hud #round-clock{display:none}
-.match-top-actions #camera-home,.match-top-actions #match-invite,.match-top-actions #leave-match{display:none!important}
+.match-top-actions #camera-home,.match-top-actions #match-invite{display:none!important}
 #options .leave-in-options{display:none;width:100%;margin-top:12px;padding:12px;border-radius:12px;border:0;background:#c0392b;color:#fff;font-weight:900;font-size:15px}
 body.in-match #options .leave-in-options{display:block}
 /* Signature move icon on the push button. */
@@ -568,3 +568,6 @@ html.tg-bar #season.wide[open]{margin-top:calc(var(--tg-top) + 2px);max-height:c
 .lang-row span{margin-right:4px}
 .lang-row button{min-height:36px;padding:4px 12px;border-radius:12px;border:1px solid #8f7ad8;background:#241858;color:#fff;font-weight:800}
 .lang-row button[aria-pressed=true]{border-color:#ffd75a;background:#3c2a8a;box-shadow:0 0 0 2px #ffd75a55}
+
+/* Leave button next to the gear: a door icon, same size as the gear. */
+.match-top-actions #leave-match{display:grid!important;place-items:center;min-width:44px;width:44px;height:44px;padding:0;font-size:20px;border-radius:12px}

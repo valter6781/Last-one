@@ -504,6 +504,9 @@ class Arena3D {
       this.removeActor(id,a);
     }
     for(const fighter of frame.fighters) this.drawActor(fighter,frame,dt);
+    // Big rooms and low graphics: lighter move effects.
+    this.moveFx.camera=this.camera;
+    this.moveFx.budget=(quality==="low"?.45:quality==="medium"?.75:1)*(frame.fighters.length>10?.6:1);
     this.moveFx.update(dt);
     const mine=frame.you===undefined?undefined:this.actors.get(frame.you);
     this.localMarker.visible=Boolean(mine?.root.visible && mine.fall===undefined);
@@ -1138,7 +1141,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-72";
+    runtime.src="game.js?v=land-73";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

@@ -1,0 +1,41 @@
+<!doctype html><html><body style="margin:0;background:#888"><script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+<script type="module">
+// Close-up QA sheet with the game's "Soft fabric" rim/weave shader (copied from client/arena-assets.ts).
+// Served by /tmp/models-qa/server.cjs as /qa/closeup.html?ids=a,b&dir=royale&cell=260
+import * as THREE from 'three';import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+const P=new URLSearchParams(location.search);const ids=P.get('ids').split(',');const dir=P.get('dir')||'royale';const C=+(P.get('cell')||260);
+// name, azimuth, elevation, clip, time, zoom (>1 = head close-up)
+let views=[['34close',0.55,0.1,'idle',0,1.45],['34',0.6,0.18,'idle',0,1],['side',1.57,0.08,'idle',0,1],['34back',2.5,0.25,'idle',0,1],['backclose',3.0,0.3,'idle',0,1.6],['run',0.7,0.2,'run',0.15,1]];
+if(P.get('set')==='face') views=[['f34',0.55,0.05,'idle',0,2.6],['front',0,0.0,'idle',0,2.6],['low',0.9,-0.15,'idle',0,2.6],['high',-0.6,0.45,'idle',0,2.2]];
+if(P.get('set')==='menu') views=[['34close',0.55,0.1,'idle',0,1.45],['34back',2.5,0.25,'idle',0,1]];
+const W=views.length*C,H=ids.length*C;const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.setSize(W,H);r.setScissorTest(true);document.body.appendChild(r.domElement);
+r.outputColorSpace=THREE.SRGBColorSpace;r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.0;
+const L=new GLTFLoader();L.setMeshoptDecoder(MeshoptDecoder);
+const scene=new THREE.Scene();scene.add(new THREE.HemisphereLight(0xffffff,0x504868,2.0));const d=new THREE.DirectionalLight(0xfff4e8,2.2);d.position.set(1,2.2,2.5);scene.add(d);
+const cam=new THREE.PerspectiveCamera(30,1,.05,20);
+function fabric(m,id){
+  m.customProgramCacheKey=()=>"royale-"+id;
+  m.onBeforeCompile=shader=>{
+    shader.vertexShader="varying vec3 xyz;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\n xyz=position;");
+    shader.fragmentShader="varying vec3 xyz;\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
+      float rim=pow(1.-max(0.,dot(normal,normalize(vViewPosition))),3.);
+      vec3 edge=mix(vec3(.67,.106,.27),vec3(.18,.46,.98),smoothstep(-.6,.6,normal.x));
+      float detail=1.-smoothstep(.003,.009,length(fwidth(xyz)));
+      vec3 thread=floor(xyz*455.);vec3 v=fract(thread*.1031);v+=dot(v,v.yzx+33.33);float weave=fract((v.x+v.y)*v.z)-.5;
+      outgoingLight*=1.+.118*detail*weave;
+      outgoingLight+=rim*edge*(.25+1.03*max(normal.y,0.));
+      outgoingLight+=.095*diffuseColor.rgb*max(.1,normal.y+.27);
+      #include <opaque_fragment>`);
+  };
+}
+for(let i=0;i<ids.length;i++){const g=await L.loadAsync(`/m/${dir}/${ids[i]}.glb?${Date.now()}`);const root=g.scene;
+ root.traverse(n=>{if(n.isMesh&&n.material.isMeshStandardMaterial)fabric(n.material,ids[i]);});
+ scene.add(root);const mix=new THREE.AnimationMixer(root);
+ for(let v=0;v<views.length;v++){const [n,az,el,clip,t,zoom]=views[v];mix.stopAllAction();const c=g.animations.find(a=>a.name===clip);const a=mix.clipAction(c);a.play();mix.setTime(t*c.duration);root.updateMatrixWorld(true);
+  const box=new THREE.Box3().setFromObject(root);const ctr=box.getCenter(new THREE.Vector3());const sz=box.getSize(new THREE.Vector3()).length();
+  if(zoom>1){const h=box.max.y-box.min.y;ctr.y=box.max.y-h*.36;}
+  const dist=sz*1.75/zoom;cam.position.set(ctr.x+dist*Math.sin(az)*Math.cos(el),ctr.y+dist*Math.sin(el),ctr.z+dist*Math.cos(az)*Math.cos(el));cam.lookAt(ctr);
+  const x=v*C,y=(ids.length-1-i)*C;r.setViewport(x,y,C,C);r.setScissor(x,y,C,C);r.setClearColor(i%2?0x3a3860:0x2c2a50);r.clear();r.render(scene,cam);}
+ scene.remove(root);}
+document.title='done';
+</script></body></html>
