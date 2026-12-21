@@ -220,7 +220,16 @@ pub fn layout()->&'static Layout{
     &L.get_or_init(||{
         let mut all=vec![build(),belts(),blinks(),pushers(),chaos()];
         for l in &mut all {
-            l.pads=l.checkpoints.iter().filter(|&&c|c<0.).map(|&c|path_on(&l.path,c)).collect();
+            // Checkpoint islands: only on clean, solid floor away from traps, before the hard parts,
+            // and never two right next to each other. Each one may move back a little to find such a spot.
+            let mut kept=vec![l.checkpoints[0]];
+            let mut y=-300.;
+            while y>l.finish+400. {
+                if *kept.last().unwrap()-y>=900. && clean_spot(l,path_on(&l.path,y)[0],y) { kept.push(y); }
+                y-=20.;
+            }
+            l.checkpoints=kept;
+            l.pads=l.checkpoints.iter().skip(1).map(|&c|path_on(&l.path,c)).collect();
             // A hurdle inside a spinner's sweep: the bar would pass through it. Drop such hurdles.
             let spins:Vec<(f32,f32,f32)>=l.gates.iter().filter(|g|g.kind=="spin").map(|g|(g.x,g.z,g.span)).collect();
             l.walls.retain(|w| w.h>HURDLE_H || !spins.iter().any(|&(x,z,r)| sweeps(w,x,z,r)));
@@ -387,6 +396,20 @@ const EDGE:f32=5.;
 pub fn ground_at(x:f32,y:f32,tick:u32,gates:&[Gate])->bool{
     // Blinking tiles hold exactly where they are drawn (no extra edge: seams between them are holes too).
     ground(x,y) || gates.iter().any(|g|g.kind=="blink" && g.solid(tick) && (x-g.x).abs()<=g.span+3. && (y-g.z).abs()<=g.span+3.)
+}
+/// A checkpoint circle fits here: fixed floor all round it and no trap close by.
+fn clean_spot(l:&Layout,x:f32,y:f32)->bool{
+    let floor=(0..12).all(|i|{ let a=i as f32/12.*std::f32::consts::TAU; let (px,py)=(x+a.cos()*(PAD_R*0.5),y+a.sin()*(PAD_R*0.5));
+        l.pieces.iter().any(|p|inside(p,px,py,0.)) }) && l.pieces.iter().any(|p|inside(p,x,y,0.));
+    let calm=l.gates.iter().all(|g| match g.kind{
+        // Not on blinking tiles (conveyor floors are fine: the conveyor track is all conveyors).
+        "blink"=> (x-g.x).abs()>g.span+PAD_R*0.5 || (y-g.z).abs()>g.span+PAD_R*0.5,
+        "slide"=> (y-g.z).abs()>PAD_R+60.,
+        "spin"=> (g.x-x).hypot(g.z-y)>g.span+PAD_R*0.6,
+        "hammer"|"bumper"=> (y-g.z).abs()>PAD_R+40.,
+        _=>true,
+    });
+    floor && calm
 }
 /// Does a spinner of radius `r` at (x,z) sweep through this block?
 fn sweeps(w:&Block,x:f32,z:f32,r:f32)->bool{
@@ -644,13 +667,13 @@ mod tests {
         assert!(g.fighters[0].x<=335.,"rail holds you in: {}",g.fighters[0].x);
         assert_eq!(g.fighters[0].checkpoint,0,"walking past a pad without touching it saves nothing");
         // Stand on the pad at -1500: saved there.
-        let p=path_at(-1500.);
-        let f=&mut g.fighters[0];f.x=p[0];f.y=-1500.;f.input.x=0.;
+        let c=layout().checkpoints[1]; let p=path_at(c);
+        let f=&mut g.fighters[0];f.x=p[0];f.y=c;f.input.x=0.;
         for _ in 0..3{g.step();}
-        assert_eq!(g.fighters[0].checkpoint,3);
-        let f=&mut g.fighters[0];f.x=0.;f.y=-1440.;f.input.x=0.;f.hit_flash=0;f.air=0;
+        assert_eq!(g.fighters[0].checkpoint,1);
+        let f=&mut g.fighters[0];f.x=900.;f.y=c-150.;f.input.x=0.;f.hit_flash=0;f.air=0;
         for _ in 0..(8+FALL_TICKS as u32){g.step();}
-        assert!((g.fighters[0].y-(-1500.)).abs()<20.,"back at the hall: {}",g.fighters[0].y);
+        assert!((g.fighters[0].y-c).abs()<30.,"back at the checkpoint: {}",g.fighters[0].y);
     }
     #[test]
     fn finish_line_places_runners(){
@@ -710,7 +733,7 @@ mod tests {
             let mut g=Match::race(4);g.starts_in=0;g.tick=start;
             let f=human(&mut g);f.checkpoint=1;f.y=-200.;f.x=0.;f.grace=0;f.air=0;
             for _ in 0..12{g.step();}
-            assert!((g.fighters[0].y-(-760.)).abs()<30.,"respawned at the checkpoint: {}",g.fighters[0].y);
+            let cp1=layout().checkpoints[1]; assert!((g.fighters[0].y-cp1).abs()<30.,"respawned at the checkpoint: {}",g.fighters[0].y);
             let mut back=0;
             for _ in 0..240 { g.fighters[0].input.y=-1.; let before=g.fighters[0].y; g.step(); if g.fighters[0].y-before>150.{back+=1;} }
             assert!(back<=1,"thrown back {back} times (start {start})");

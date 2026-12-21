@@ -87,6 +87,7 @@ export class ChaseCamera {
     this.targetDistance=defaultDistance;
     this.targetPitch=defaultPitch;
   }
+  raceMode=false;
   turn(dx:number,dy:number){
     if(dx) this.sinceManual=0;
     if(dx){
@@ -95,9 +96,9 @@ export class ChaseCamera {
       this.targetYaw-=dx;
       if(this.inputAngle!==undefined)this.course=this.targetYaw;
     }
-    // Only left/right: the height, tilt and distance of the camera are fixed, so a kid can never
-    // end up looking at the sky, the floor or a wall.
-    void dy;
+    // Tilt: with a mouse on a computer always; on a phone only in races (to look further ahead).
+    // Kept in a safe range so you never look only at the sky, the floor or a wall.
+    if(dy){ this.sinceManual=0; this.targetPitch=clamp(this.targetPitch+dy,.3,1.05); }
   }
   zoom(_factor:number){ /* fixed distance */ }
   /** Turn smoothly to face a heading (e.g. down the course after a respawn). */
@@ -137,7 +138,7 @@ export class ChaseCamera {
           const [dx,dy]=(window as any).lastOneLocal?.(t.clientX-p.x,t.clientY-p.y)??[t.clientX-p.x,t.clientY-p.y];
           const width=clamp(canvas.clientWidth,360,940)/this.touchSpeed;
           // A swipe across the whole screen turns the view about one full turn.
-          this.turn(dx*Math.PI*2/width,0);
+          this.turn(dx*Math.PI*2/width,this.raceMode?dy*1.4/Math.max(canvas.clientHeight,330):0);
         }
         p.x=t.clientX;p.y=t.clientY;
       }
@@ -162,7 +163,7 @@ export class ChaseCamera {
         const [dx,dy]=(window as any).lastOneLocal?.(e.clientX-p.x,e.clientY-p.y)??[e.clientX-p.x,e.clientY-p.y];
         // Fingers turn it faster than a mouse.
         const t=e.pointerType==="touch"?1.8:1;
-        this.turn(dx*Math.PI*1.55*t/width,0);
+        this.turn(dx*Math.PI*1.55*t/width,dy*1.5/Math.max(canvas.clientHeight,330));
       }
       p.x=e.clientX;p.y=e.clientY;
     },{signal});
@@ -189,6 +190,7 @@ export class ChaseCamera {
   }
 
   update(dt:number,x:number,z:number,floor:number,jump:number,aspect:number,snap=false,race=false){
+    this.raceMode=race;
     this.turn((Number(this.keys.has("KeyF"))-Number(this.keys.has("KeyQ")))*dt*2.45,0);
     this.sinceManual+=dt;
     // Gentle follow: while you keep running roughly away from the camera, it slowly settles
@@ -197,7 +199,7 @@ export class ChaseCamera {
     if(race){
       // On the course the camera settles back behind you, looking down the track (like Stumble Guys),
       // a second after you last turned it yourself.
-      if(this.sinceManual>1.2 && !this.autoTurn){
+      if(this.sinceManual>2.5 && !this.autoTurn){
         const err=shortest(Math.PI-this.targetYaw);
         this.targetYaw+=Math.sign(err)*Math.min(Math.abs(err),1.6*dt);
         if(this.inputAngle!==undefined && this.stickInput) this.course+=Math.sign(err)*Math.min(Math.abs(err),1.6*dt);
@@ -221,7 +223,8 @@ export class ChaseCamera {
     const portrait=clamp(1/Math.max(.4,aspect)-1,0,1);
     // On the course: a little higher and farther, so you see the next jump over your own head.
     const radius=this.distance*(1+.14*portrait)*(race?1.12:1);
-    const pitch=this.pitch+portrait*.065+(race?.06:0);
+    // In races the camera sits a bit lower and further back by default, so you see more of the track ahead.
+    const pitch=this.pitch+portrait*.065+(race?-.08:0);
     const reach=radius*Math.cos(pitch);
     return {x:this.x-Math.sin(this.yaw)*reach,y:this.y+29+Math.sin(pitch)*radius,
       z:this.z-Math.cos(this.yaw)*reach,pitch:pitch-.03,yaw:this.yaw+Math.PI};

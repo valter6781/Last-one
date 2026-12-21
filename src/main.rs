@@ -136,11 +136,10 @@ mod royale_tests {
         assert_eq!((g.cup_round,g.mode),(1,1));
         let mut rounds=vec![];
         for _ in 0..60000 {
-            let before=g.cup_round;
+            let was_over=g.over;
             g.step();
-            if g.over && g.reset_in==RESULTS { rounds.push((g.cup_round,g.cup_out.len(),g.cup_champion)); }
+            if g.over && !was_over { rounds.push((g.cup_round,g.cup_out.len(),g.cup_champion)); }
             if g.cup_champion.is_some() && g.over { break; }
-            let _=before;
         }
         eprintln!("ROUNDS {rounds:?}");
         assert!(rounds.len()>=2,"rounds {rounds:?}");
