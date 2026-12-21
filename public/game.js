@@ -1101,3 +1101,14 @@ window.lastOneSplashDone?.();
 
 // Language buttons in settings.
 document.querySelectorAll("[data-lang]").forEach(b=>{ b.setAttribute("aria-pressed",String(b.dataset.lang===(window.lastOneLang||"ru"))); b.addEventListener("click",()=>{ if(b.dataset.lang!==(window.lastOneLang||"ru")) window.lastOneSetLang?.(b.dataset.lang); }); });
+
+// Connection and speed indicator in the match: ping (ms) and frames per second, so a lag can be
+// told apart: slow network (ping high) or slow drawing (FPS low).
+setInterval(()=>{
+  const el=byId("netinfo"); if(!el) return;
+  const on=document.body.classList.contains("in-match");
+  el.hidden=!on; if(!on) return;
+  const ping=Math.round(rtt||0), fps=window.lastOneFps||0;
+  el.textContent="📶 "+ping+" мс · "+fps+" FPS";
+  el.className=ping>250||fps&&fps<30?"bad":ping>150||fps&&fps<45?"meh":"";
+},1000);

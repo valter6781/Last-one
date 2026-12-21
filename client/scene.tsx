@@ -79,7 +79,12 @@ function warnColor(left:number,now:number,dim:boolean){
   if(dim) tint.multiply(BELOW);
   return tint;
 }
-const tier = {low:{dpr:1.5,embers:18,shadow:0},medium:{dpr:2,embers:36,shadow:1024},high:{dpr:2.5,embers:70,shadow:2048}};
+// Phones: render fewer pixels and skip the real-time shadow pass on low/medium (fighters keep their
+// soft blob shadows). A phone screen at 3x density drawn at 2x was the biggest cost in busy rooms.
+const touchDevice = typeof matchMedia==="function" && matchMedia("(pointer:coarse)").matches;
+const tier = touchDevice
+  ? {low:{dpr:1,embers:10,shadow:0},medium:{dpr:1.35,embers:20,shadow:0},high:{dpr:1.75,embers:40,shadow:1024}}
+  : {low:{dpr:1.25,embers:18,shadow:0},medium:{dpr:1.75,embers:36,shadow:1024},high:{dpr:2.25,embers:70,shadow:2048}};
 let cameraMode:CameraMode="chase";
 let quality:Quality = "medium";
 try {
@@ -546,6 +551,7 @@ class Arena3D {
     this.fpsFrames++;
     if(now-this.fpsSince>1200){
       const fps=this.fpsSince?Math.round(this.fpsFrames*1000/(now-this.fpsSince)):0;
+      (window as any).lastOneFps=fps;
       const meter=document.getElementById("render-meter");
       if(meter&&fps>0) meter.textContent=`${fps} FPS · ${this.renderer.info.render.calls} вызовов`;
       // Two slow seconds in a row: step the graphics down automatically.
@@ -609,6 +615,7 @@ class Arena3D {
   }
   private previewing=false;
   private lastShield=0;
+  private clampT=1;
 
   private updateCamera(frame:Frame){
     if(this.watchingFall && !this.previewing){
@@ -661,12 +668,17 @@ class Arena3D {
       const eye=this.chase.update(dt,x,z,floor,height,this.camera.aspect,start,Boolean(frame.race));
       if(!frame.race){
         // Keep the camera inside the crater: slide it towards the fighter rather than into the rock.
-        const limit=this.largeArena?560:300;
+        // Keep the camera inside the crater, but don't yank it in when you turn: it eases in and
+        // back out, and rises a little instead of crowding the fighter.
+        const limit=this.largeArena?620:400;
         const ex=eye.x-x, ez=eye.z-z;
         let t=1;
-        for(let i=0;i<12 && Math.hypot(x+ex*t,z+ez*t)>limit;i++) t*=.88;
-        if(t<1){eye.x=x+ex*t;eye.z=z+ez*t;eye.y+=(1-t)*60;}
-        this.wallClamped=t<1;
+        for(let i=0;i<12 && Math.hypot(x+ex*t,z+ez*t)>limit;i++) t*=.9;
+        t=Math.max(t,.72);
+        this.clampT+=(t-this.clampT)*Math.min(1,dt*4);
+        const k=this.clampT;
+        if(k<.999){eye.x=x+ex*k;eye.z=z+ez*k;eye.y+=(1-k)*90;}
+        this.wallClamped=k<.999;
       }else this.wallClamped=false;
       this.camera.position.set(eye.x,eye.y,eye.z);
       this.camera.rotation.set(-eye.pitch,eye.yaw,0,"YXZ");
@@ -1141,7 +1153,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-73";
+    runtime.src="game.js?v=land-74";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;
