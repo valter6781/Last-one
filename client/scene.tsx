@@ -668,17 +668,8 @@ class Arena3D {
       const eye=this.chase.update(dt,x,z,floor,height,this.camera.aspect,start,Boolean(frame.race));
       if(!frame.race){
         // Keep the camera inside the crater: slide it towards the fighter rather than into the rock.
-        // Keep the camera inside the crater, but don't yank it in when you turn: it eases in and
-        // back out, and rises a little instead of crowding the fighter.
-        const limit=this.largeArena?620:400;
-        const ex=eye.x-x, ez=eye.z-z;
-        let t=1;
-        for(let i=0;i<12 && Math.hypot(x+ex*t,z+ez*t)>limit;i++) t*=.9;
-        t=Math.max(t,.72);
-        this.clampT+=(t-this.clampT)*Math.min(1,dt*4);
-        const k=this.clampT;
-        if(k<.999){eye.x=x+ex*k;eye.z=z+ez*k;eye.y+=(1-k)*90;}
-        this.wallClamped=k<.999;
+        // No pulling the camera in: it stays at the same distance whichever way you turn.
+        this.wallClamped=false;
       }else this.wallClamped=false;
       this.camera.position.set(eye.x,eye.y,eye.z);
       this.camera.rotation.set(-eye.pitch,eye.yaw,0,"YXZ");
@@ -1153,7 +1144,7 @@ async function start(){
     const arena=new Arena3D(canvas,art);
     window.createArena3D=()=>arena;
     const runtime=document.createElement("script");
-    runtime.src="game.js?v=land-74";
+    runtime.src="game.js?v=land-75";
     runtime.addEventListener("load",()=>{
       window.removeEventListener("last-one-loading",onProgress);
       if(lobby) lobby.disabled=false;

@@ -573,3 +573,4 @@ html.tg-bar #season.wide[open]{margin-top:calc(var(--tg-top) + 2px);max-height:c
 .match-top-actions #leave-match{display:grid!important;place-items:center;min-width:44px;width:44px;height:44px;padding:0;font-size:20px;border-radius:12px}
 #netinfo{position:fixed;left:max(10px,env(safe-area-inset-left));bottom:4px;z-index:30;font:800 10px system-ui;color:#cfe9ff;opacity:.8;pointer-events:none;text-shadow:0 1px 2px #000}
 #netinfo.meh{color:#ffe27a}#netinfo.bad{color:#ff7a7a}
+#netinfo{top:calc(env(safe-area-inset-top) + 4px);bottom:auto;left:50%;transform:translateX(-50%)}
